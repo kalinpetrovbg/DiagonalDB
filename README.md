@@ -43,7 +43,8 @@ Row stores keep rows together. Column stores keep columns together. DiagonalDB p
 - **Phase 0b (done):** the banded diagonal, a tunable fan-out `k` from the sharded column store (`k = 1`) to the pure diagonal. `k` trades light-load latency against heavy-load throughput with scans unchanged. Results: [docs/phase0b-results.md](docs/phase0b-results.md).
 - **Phase 0c (done):** drives that serve many reads at once. On modern NVMe the column store (`k = 1`) wins; fan-out pays off only on lanes with little parallelism of their own, where a middle band (`k = 4`) can beat both ends. Results: [docs/phase0c-results.md](docs/phase0c-results.md).
 - **Phase 0d (done):** failover with parity in every row against 3 copies. Half the storage, gentler degradation and no hotspot after a failure, but degraded column scans collapse and rebuild is slower. Results: [docs/phase0d-results.md](docs/phase0d-results.md).
-- **Phase 0e (next):** parity in the column direction too, to fix degraded scans.
+- **Phase 0e (done):** parity in the column direction too. Column parity (1.5× storage) fixes degraded scans; row + column parity (2.0×) degrades less than 3 copies; the pure diagonal with column parity keeps point reads unchanged when lanes die. Results: [docs/phase0e-results.md](docs/phase0e-results.md).
+- **Phase 0f (next):** writes: write-ahead log, memtable and sealing diagonal tiles with parity.
 
 ## License
 
