@@ -3,13 +3,64 @@
 use std::collections::HashMap;
 use std::fmt;
 
-use crate::codec::{corrupt, put_str, put_varint, Reader};
+use crate::codec::{corrupt, put_str, put_varint, unzigzag, zigzag, Reader};
 use crate::error::Result;
 
 /// Row number of an entity. Assigned in order of first use.
 pub type RowId = u32;
 /// Column number of a key. Assigned in order of first use.
 pub type ColumnId = u32;
+
+/// The five shapes of data an entity can hold. Each key belongs to one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Shape {
+    /// Top-level fields: `plan`, `balance`.
+    Table,
+    /// Fields inside documents: `ticket.status`, `profile.tags[0]`.
+    Json,
+    /// Edges to other entities.
+    Graph,
+    /// Embeddings.
+    Vector,
+    /// Values over time.
+    History,
+}
+
+impl Shape {
+    pub const ALL: [Shape; 5] = [
+        Shape::Table,
+        Shape::Json,
+        Shape::Graph,
+        Shape::Vector,
+        Shape::History,
+    ];
+
+    /// Position of the shape in the rotation: entity `r` keeps shape `s` at
+    /// offset `s` from its first lane.
+    pub fn index(self) -> usize {
+        self as usize
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Shape::Table => "table",
+            Shape::Json => "json",
+            Shape::Graph => "graph",
+            Shape::Vector => "vector",
+            Shape::History => "history",
+        }
+    }
+
+    pub fn parse(name: &str) -> Option<Shape> {
+        Shape::ALL.into_iter().find(|s| s.name() == name)
+    }
+}
+
+impl fmt::Display for Shape {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.name())
+    }
+}
 
 /// A column of the Entity Matrix.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -19,6 +70,10 @@ pub enum Key {
     /// An edge type and its target entity: the cell `(source, Edge)` is the
     /// edge `source -label-> target`.
     Edge { label: String, target: RowId },
+    /// A named embedding; its cell holds the whole vector.
+    Vector(String),
+    /// One time bucket of a named series (for example a day number).
+    Series { name: String, bucket: i64 },
 }
 
 impl Key {
@@ -33,6 +88,37 @@ impl Key {
                 put_str(buf, label);
                 put_varint(buf, u64::from(*target));
             }
+            Key::Vector(name) => {
+                buf.push(2);
+                put_str(buf, name);
+            }
+            Key::Series { name, bucket } => {
+                buf.push(3);
+                put_str(buf, name);
+                put_varint(buf, zigzag(*bucket));
+            }
+        }
+    }
+
+    /// The shape this key belongs to. A field is part of a table when its
+    /// path is a single top-level name, and part of a document otherwise.
+    pub fn shape(&self) -> Shape {
+        match self {
+            Key::Field(path) => {
+                let mut escaped = false;
+                for c in path.chars() {
+                    match c {
+                        _ if escaped => escaped = false,
+                        '\\' => escaped = true,
+                        '.' | '[' => return Shape::Json,
+                        _ => {}
+                    }
+                }
+                Shape::Table
+            }
+            Key::Edge { .. } => Shape::Graph,
+            Key::Vector(_) => Shape::Vector,
+            Key::Series { .. } => Shape::History,
         }
     }
 
@@ -42,6 +128,11 @@ impl Key {
             1 => Ok(Key::Edge {
                 label: r.str()?,
                 target: r.u32()?,
+            }),
+            2 => Ok(Key::Vector(r.str()?)),
+            3 => Ok(Key::Series {
+                name: r.str()?,
+                bucket: unzigzag(r.varint()?),
             }),
             _ => Err(corrupt("unknown key tag")),
         }
@@ -53,6 +144,8 @@ impl fmt::Display for Key {
         match self {
             Key::Field(path) => write!(f, "field:{path}"),
             Key::Edge { label, target } => write!(f, "edge:{label}:#{target}"),
+            Key::Vector(name) => write!(f, "vector:{name}"),
+            Key::Series { name, bucket } => write!(f, "series:{name}@{bucket}"),
         }
     }
 }
@@ -63,6 +156,7 @@ pub struct Catalog {
     names: Vec<String>,
     rows: HashMap<String, RowId>,
     keys: Vec<Key>,
+    shapes: Vec<Shape>,
     cols: HashMap<Key, ColumnId>,
 }
 
@@ -83,6 +177,10 @@ impl Catalog {
         &self.keys[col as usize]
     }
 
+    pub fn shape(&self, col: ColumnId) -> Shape {
+        self.shapes[col as usize]
+    }
+
     pub fn rows_len(&self) -> usize {
         self.names.len()
     }
@@ -101,6 +199,7 @@ impl Catalog {
     pub fn add_key(&mut self, key: Key) -> ColumnId {
         let id = ColumnId::try_from(self.keys.len()).expect("more than 2^32 keys");
         self.cols.insert(key.clone(), id);
+        self.shapes.push(key.shape());
         self.keys.push(key);
         id
     }
@@ -177,6 +276,11 @@ mod tests {
             target: b,
         });
         c.add_key(Key::Field("plan".into()));
+        c.add_key(Key::Vector("embedding".into()));
+        c.add_key(Key::Series {
+            name: "usage".into(),
+            bucket: -3,
+        });
         let d = Catalog::decode(&c.encode()).unwrap();
         assert_eq!(d.row("customer/1"), Some(a));
         assert_eq!(d.name(b), "product/9");
@@ -187,5 +291,28 @@ mod tests {
         assert!(d.restore_row(5, "gap").is_err());
         assert!(d.restore_row(2, "new").is_ok());
         assert_eq!(d.rows_len(), 3);
+        assert_eq!(d.keys_len(), 4);
+        assert_eq!(d.shape(3), Shape::History);
+    }
+
+    #[test]
+    fn keys_know_their_shape() {
+        let field = |p: &str| Key::Field(p.into()).shape();
+        assert_eq!(field("plan"), Shape::Table);
+        assert_eq!(field("a\\.b"), Shape::Table);
+        assert_eq!(field("ticket.status"), Shape::Json);
+        assert_eq!(field("tags[0]"), Shape::Json);
+        assert_eq!(Key::Vector("e".into()).shape(), Shape::Vector);
+        assert_eq!(
+            Key::Edge {
+                label: "x".into(),
+                target: 1
+            }
+            .shape(),
+            Shape::Graph
+        );
+        for s in Shape::ALL {
+            assert_eq!(Shape::parse(s.name()), Some(s));
+        }
     }
 }

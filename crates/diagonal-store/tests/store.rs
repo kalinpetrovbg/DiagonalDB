@@ -2,9 +2,14 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::PathBuf;
 
-use diagonal_store::{Error, Json, Options, Placement, Store, Tx, Value};
+use diagonal_store::{Error, Json, Key, Options, Placement, Shape, Store, Tx, Value};
 
-const PLACEMENTS: [Placement; 3] = [Placement::Diagonal, Placement::Banded(2), Placement::ByRow];
+const PLACEMENTS: [Placement; 4] = [
+    Placement::Diagonal,
+    Placement::Banded(2),
+    Placement::ByRow,
+    Placement::Shapes(1),
+];
 
 struct TempDir(PathBuf);
 
@@ -66,7 +71,7 @@ fn fields_documents_and_edges_in_one_matrix() {
             Some(ticket.clone())
         );
 
-        let view = db.entity("customer/42").unwrap();
+        let view = db.row("customer/42").unwrap();
         assert_eq!(view.fields.get("name"), Some(&Json::Str("Ana".into())));
         assert_eq!(view.fields.get("ticket"), Some(&ticket));
         assert_eq!(view.edges["bought"], vec!["product/9".to_string()]);
@@ -83,7 +88,7 @@ fn fields_documents_and_edges_in_one_matrix() {
         );
         assert_eq!(db.out_edges("customer/42", None).len(), 2);
         assert!(
-            db.entity("product/9").is_none(),
+            db.row("product/9").is_none(),
             "{placement}: no cells of its own"
         );
 
@@ -137,7 +142,7 @@ fn writes_replace_whole_subtrees() {
     db.commit(tx).unwrap();
     assert_eq!(db.document(e, "q").unwrap(), Some(json(r#"{"a":1,"b":2}"#)));
     assert_eq!(db.document(e, "p").unwrap(), None);
-    assert_eq!(db.entity(e).unwrap().fields, json(r#"{"q":{"a":1,"b":2}}"#));
+    assert_eq!(db.row(e).unwrap().fields, json(r#"{"q":{"a":1,"b":2}}"#));
 
     // Unlink removes the edge from both directions.
     let mut tx = Tx::new();
@@ -355,4 +360,107 @@ fn the_diagonal_spreads_a_wide_entity() {
         );
         assert_eq!(db.out_edges("hub", None).len(), 1000);
     }
+}
+
+/// All five shapes of one entity, read back by row, by shape and by key.
+#[test]
+fn five_shapes_by_row_and_by_column() {
+    for placement in PLACEMENTS {
+        let dir = TempDir::new(&format!("shapes-{placement}"));
+        let mut db = Store::open(&dir.0, opts(placement)).unwrap();
+        let mut tx = Tx::new();
+        for (i, name) in ["c/1", "c/2", "c/3"].iter().enumerate() {
+            let x = i as f32;
+            tx.set(name, "plan", "pro")
+                .set_doc(name, "ticket", json(r#"{"status":"open"}"#))
+                .link(name, "bought", "p/9")
+                .set_vector(name, "embedding", vec![1.0, x, 0.0])
+                .record(name, "usage", 20_000, 10 * (i as i64 + 1))
+                .record(name, "usage", 20_001, 5);
+        }
+        db.commit(tx).unwrap();
+        for round in 0..2 {
+            let row = db.row("c/2").unwrap();
+            assert_eq!(
+                row.fields,
+                json(r#"{"plan":"pro","ticket":{"status":"open"}}"#)
+            );
+            assert_eq!(row.edges["bought"], vec!["p/9".to_string()]);
+            assert_eq!(row.vectors["embedding"], vec![1.0, 1.0, 0.0]);
+            assert_eq!(row.history["usage"][&20_000], Value::Int(20));
+            assert!(row
+                .to_json()
+                .to_string()
+                .contains(r#""history":{"usage":{"20000":20,"20001":5}}"#));
+
+            let graph = db.shape(Shape::Graph);
+            assert_eq!(graph.len(), 3, "{placement}");
+            assert!(graph
+                .iter()
+                .all(|v| v.fields == json("{}") && v.vectors.is_empty()));
+            let json_shape = db.shape(Shape::Json);
+            assert_eq!(
+                json_shape[0].fields,
+                json(r#"{"ticket":{"status":"open"}}"#)
+            );
+            assert_eq!(db.shape(Shape::Table)[2].fields, json(r#"{"plan":"pro"}"#));
+
+            assert_eq!(
+                db.history("c/3", "usage"),
+                vec![(20_000, Value::Int(30)), (20_001, Value::Int(5))]
+            );
+            let day = Key::Series {
+                name: "usage".into(),
+                bucket: 20_000,
+            };
+            assert_eq!(db.aggregate_of(&day).sum, 60.0);
+            assert_eq!(db.column_of(&day).len(), 3);
+
+            let near = db.nearest("embedding", &[1.0, 2.0, 0.0], 2);
+            assert_eq!(near[0].0, "c/3", "{placement}");
+            assert!((near[0].1 - 1.0).abs() < 1e-6);
+            assert_eq!(near[1].0, "c/2");
+            assert!(
+                db.nearest("embedding", &[1.0], 5).is_empty(),
+                "length mismatch"
+            );
+            if round == 0 {
+                db.seal().unwrap();
+            }
+        }
+    }
+}
+
+/// The shape rotation: a row uses 5 adjacent lanes, one per shape, and
+/// every lane ends up holding every shape.
+#[test]
+fn the_shape_rotation_puts_every_shape_on_every_lane() {
+    let dir = TempDir::new("rotation");
+    let mut o = opts(Placement::Shapes(1));
+    o.lanes = 8;
+    let mut db = Store::open(&dir.0, o).unwrap();
+    let mut tx = Tx::new();
+    for e in 0..40 {
+        let name = format!("e/{e}");
+        tx.set(&name, "plan", 1)
+            .set(&name, "doc.a", 2)
+            .link(&name, "knows", "e/0")
+            .set_vector(&name, "v", vec![1.0])
+            .record(&name, "h", 1, 3);
+    }
+    db.commit(tx).unwrap();
+    db.seal().unwrap();
+    let stats = db.stats();
+    // 40 entities × 5 cells, spread evenly over 8 lanes.
+    assert_eq!(stats.cells(), 200);
+    assert!(stats.imbalance() < 1.01, "{}", stats.imbalance());
+    // Every shape is present on every lane: each shape read touches all lanes.
+    for shape in Shape::ALL {
+        assert_eq!(db.shape(shape).len(), 40, "{shape}");
+    }
+    let bad = TempDir::new("rotation-bad");
+    assert!(matches!(
+        Store::open(&bad.0, opts(Placement::Shapes(0))),
+        Err(Error::Options(_))
+    ));
 }

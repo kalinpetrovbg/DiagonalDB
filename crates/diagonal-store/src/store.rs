@@ -20,7 +20,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::thread;
 
-use crate::catalog::{Catalog, ColumnId, Key, RowId};
+use crate::catalog::{Catalog, ColumnId, Key, RowId, Shape};
 use crate::codec::{check_crc, corrupt, put_str, put_varint, seal_crc, Reader};
 use crate::error::{Error, Result};
 use crate::json::{flatten, is_within, parse_path, path_to_string, unflatten, Json, Seg};
@@ -39,15 +39,21 @@ pub enum Placement {
     Banded(usize),
     /// `row mod lanes`: a row lives on one lane, as in a sharded store.
     ByRow,
+    /// The model rotation: entity `r` keeps shape `s` (table, JSON, graph,
+    /// vector, history) on lanes `r + s·w .. r + s·w + w − 1` (mod lanes),
+    /// the key choosing among the `w`. A row spans `5·w` adjacent lanes and
+    /// every lane holds every shape.
+    Shapes(usize),
 }
 
 impl Placement {
-    pub fn lane(self, lanes: usize, row: RowId, col: ColumnId) -> usize {
+    pub fn lane(self, lanes: usize, row: RowId, col: ColumnId, shape: Shape) -> usize {
         let (r, c) = (row as usize, col as usize);
         match self {
             Placement::Diagonal => (r + c) % lanes,
             Placement::Banded(k) => (r + (c % k) * (lanes / k)) % lanes,
             Placement::ByRow => r % lanes,
+            Placement::Shapes(w) => (r + shape.index() * w + c % w) % lanes,
         }
     }
 
@@ -58,12 +64,22 @@ impl Placement {
             Placement::Diagonal => (0..lanes).collect(),
             Placement::Banded(k) => (0..k).map(|j| (r + j * (lanes / k)) % lanes).collect(),
             Placement::ByRow => vec![r % lanes],
+            Placement::Shapes(w) => {
+                let mut v: Vec<usize> =
+                    (0..Shape::ALL.len() * w).map(|j| (r + j) % lanes).collect();
+                v.sort_unstable();
+                v.dedup();
+                v
+            }
         }
     }
 
     fn validate(self, lanes: usize) -> Result<()> {
         if lanes == 0 || lanes > 4096 {
             return Err(Error::Options("lanes must be between 1 and 4096".into()));
+        }
+        if self == Placement::Shapes(0) {
+            return Err(Error::Options("shape width must be at least 1".into()));
         }
         if let Placement::Banded(k) = self {
             if k == 0 || !lanes.is_multiple_of(k) {
@@ -83,6 +99,10 @@ impl Placement {
                 buf.push(2);
                 put_varint(buf, k as u64);
             }
+            Placement::Shapes(w) => {
+                buf.push(3);
+                put_varint(buf, w as u64);
+            }
         }
     }
 
@@ -91,6 +111,7 @@ impl Placement {
             0 => Ok(Placement::Diagonal),
             1 => Ok(Placement::ByRow),
             2 => Ok(Placement::Banded(r.usize()?)),
+            3 => Ok(Placement::Shapes(r.usize()?)),
             _ => Err(corrupt("unknown placement")),
         }
     }
@@ -102,6 +123,7 @@ impl fmt::Display for Placement {
             Placement::Diagonal => f.write_str("diagonal"),
             Placement::Banded(k) => write!(f, "banded k={k}"),
             Placement::ByRow => f.write_str("by row"),
+            Placement::Shapes(w) => write!(f, "shapes w={w}"),
         }
     }
 }
@@ -157,6 +179,17 @@ enum Op {
         source: String,
         label: String,
         target: String,
+    },
+    Vector {
+        entity: String,
+        name: String,
+        values: Vec<f32>,
+    },
+    Record {
+        entity: String,
+        name: String,
+        bucket: i64,
+        value: Value,
     },
 }
 
@@ -232,6 +265,34 @@ impl Tx {
         self
     }
 
+    /// Stores an embedding under `name`, replacing the previous one.
+    pub fn set_vector(&mut self, entity: &str, name: &str, values: Vec<f32>) -> &mut Self {
+        self.ops.push(Op::Vector {
+            entity: entity.into(),
+            name: name.into(),
+            values,
+        });
+        self
+    }
+
+    /// Records the value of the series `name` at time `bucket` (a day
+    /// number, an hour number, ...).
+    pub fn record(
+        &mut self,
+        entity: &str,
+        name: &str,
+        bucket: i64,
+        value: impl Into<Value>,
+    ) -> &mut Self {
+        self.ops.push(Op::Record {
+            entity: entity.into(),
+            name: name.into(),
+            bucket,
+            value: value.into(),
+        });
+        self
+    }
+
     pub fn len(&self) -> usize {
         self.ops.len()
     }
@@ -241,13 +302,16 @@ impl Tx {
     }
 }
 
-/// Everything about one entity: its fields as one JSON object and its
-/// outgoing edges by label.
+/// Everything about one entity (or one shape of it): table fields and
+/// documents as one JSON object, outgoing edges by label, embeddings by
+/// name, and series by name and time bucket.
 #[derive(Clone, Debug, PartialEq)]
 pub struct EntityView {
     pub name: String,
     pub fields: Json,
     pub edges: BTreeMap<String, Vec<String>>,
+    pub vectors: BTreeMap<String, Vec<f32>>,
+    pub history: BTreeMap<String, BTreeMap<i64, Value>>,
 }
 
 impl EntityView {
@@ -262,10 +326,28 @@ impl EntityView {
                 )
             })
             .collect();
+        let vectors = self
+            .vectors
+            .iter()
+            .map(|(name, v)| (name.clone(), Json::from(Value::Vector(v.clone()))))
+            .collect();
+        let history = self
+            .history
+            .iter()
+            .map(|(name, points)| {
+                let points = points
+                    .iter()
+                    .map(|(bucket, v)| (bucket.to_string(), Json::from(v.clone())))
+                    .collect();
+                (name.clone(), Json::Object(points))
+            })
+            .collect();
         Json::Object(BTreeMap::from([
             ("id".to_string(), Json::Str(self.name.clone())),
             ("fields".to_string(), self.fields.clone()),
             ("edges".to_string(), Json::Object(edges)),
+            ("vectors".to_string(), Json::Object(vectors)),
+            ("history".to_string(), Json::Object(history)),
         ]))
     }
 }
@@ -578,7 +660,8 @@ impl Store {
     }
 
     fn lane_of(&self, row: RowId, col: ColumnId) -> usize {
-        self.placement.lane(self.lanes_n, row, col)
+        self.placement
+            .lane(self.lanes_n, row, col, self.catalog.shape(col))
     }
 
     fn replay(&mut self, data: &[u8]) -> Result<()> {
@@ -643,7 +726,7 @@ impl Store {
             .collect();
         let hit = |col: ColumnId| match self.catalog.key(col) {
             Key::Field(p) => is_within(p, &root) || ancestors.contains(p),
-            Key::Edge { .. } => false,
+            Key::Edge { .. } | Key::Vector(_) | Key::Series { .. } => false,
         };
         let mut doomed: Vec<ColumnId> = Vec::new();
         if row < first_new_row {
@@ -676,7 +759,7 @@ impl Store {
                 Op::Set { path, .. } | Op::Doc { path, .. } | Op::Remove { path, .. } => {
                     parse_path(path)?;
                 }
-                Op::Link { .. } | Op::Unlink { .. } => {}
+                Op::Link { .. } | Op::Unlink { .. } | Op::Vector { .. } | Op::Record { .. } => {}
             }
         }
         let first_new_row = RowId::try_from(self.catalog.rows_len()).expect("row ids fit u32");
@@ -735,6 +818,25 @@ impl Store {
                             b.cells.insert((s, col), None);
                         }
                     }
+                }
+                Op::Vector {
+                    entity,
+                    name,
+                    values,
+                } => {
+                    let row = self.intern_row(&entity, &mut b);
+                    let col = self.intern_key(Key::Vector(name), &mut b);
+                    b.cells.insert((row, col), Some(Value::Vector(values)));
+                }
+                Op::Record {
+                    entity,
+                    name,
+                    bucket,
+                    value,
+                } => {
+                    let row = self.intern_row(&entity, &mut b);
+                    let col = self.intern_key(Key::Series { name, bucket }, &mut b);
+                    b.cells.insert((row, col), Some(value));
                 }
             }
         }
@@ -921,15 +1023,12 @@ impl Store {
         Ok(self.lanes[self.lane_of(row, col)].get(row, col).cloned())
     }
 
-    /// Everything about one entity, read from every lane its row spans.
-    pub fn entity(&self, entity: &str) -> Option<EntityView> {
-        let row = self.catalog.row(entity)?;
-        let cells = self.row_cells(row);
-        if cells.is_empty() {
-            return None;
-        }
+    /// Builds the view of one entity from its cells.
+    fn assemble(&self, row: RowId, cells: Vec<(ColumnId, Value)>) -> EntityView {
         let mut leaves: Vec<(&str, Value)> = Vec::new();
         let mut edges: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        let mut vectors = BTreeMap::new();
+        let mut history: BTreeMap<String, BTreeMap<i64, Value>> = BTreeMap::new();
         for (c, v) in cells {
             match self.catalog.key(c) {
                 Key::Field(p) => leaves.push((p, v)),
@@ -937,6 +1036,14 @@ impl Store {
                     .entry(label.clone())
                     .or_default()
                     .push(self.catalog.name(*target).to_string()),
+                Key::Vector(name) => {
+                    if let Value::Vector(x) = v {
+                        vectors.insert(name.clone(), x);
+                    }
+                }
+                Key::Series { name, bucket } => {
+                    history.entry(name.clone()).or_default().insert(*bucket, v);
+                }
             }
         }
         leaves.sort_by(|a, b| a.0.cmp(b.0));
@@ -952,11 +1059,120 @@ impl Store {
         for targets in edges.values_mut() {
             targets.sort();
         }
-        Some(EntityView {
-            name: entity.to_string(),
+        EntityView {
+            name: self.catalog.name(row).to_string(),
             fields,
             edges,
-        })
+            vectors,
+            history,
+        }
+    }
+
+    /// `row(entity)`: everything about one entity, in every shape, read from
+    /// the lanes its row spans.
+    pub fn row(&self, entity: &str) -> Option<EntityView> {
+        let row = self.catalog.row(entity)?;
+        let cells = self.row_cells(row);
+        if cells.is_empty() {
+            return None;
+        }
+        Some(self.assemble(row, cells))
+    }
+
+    /// One shape across all entities: every lane scans its cells of that
+    /// shape in parallel. With the shape rotation this is a diagonal of the
+    /// matrix.
+    pub fn shape(&self, shape: Shape) -> Vec<EntityView> {
+        let catalog = &self.catalog;
+        let parts: Vec<Vec<(RowId, ColumnId, Value)>> = thread::scope(|s| {
+            let handles: Vec<_> = self
+                .lanes
+                .iter()
+                .map(|lane| {
+                    s.spawn(move || {
+                        let mut out = Vec::new();
+                        for col in lane.columns() {
+                            if catalog.shape(col) == shape {
+                                lane.column(col, |r, v| out.push((r, col, v.clone())));
+                            }
+                        }
+                        out
+                    })
+                })
+                .collect();
+            handles
+                .into_iter()
+                .map(|h| h.join().expect("scan thread panicked"))
+                .collect()
+        });
+        let mut by_row: BTreeMap<RowId, Vec<(ColumnId, Value)>> = BTreeMap::new();
+        for (r, c, v) in parts.into_iter().flatten() {
+            by_row.entry(r).or_default().push((c, v));
+        }
+        by_row
+            .into_iter()
+            .map(|(r, mut cells)| {
+                cells.sort_unstable_by_key(|&(c, _)| c);
+                self.assemble(r, cells)
+            })
+            .collect()
+    }
+
+    /// The points of one series of an entity, in time order.
+    pub fn history(&self, entity: &str, name: &str) -> Vec<(i64, Value)> {
+        self.row(entity)
+            .and_then(|v| v.history.get(name).cloned())
+            .map(|points| points.into_iter().collect())
+            .unwrap_or_default()
+    }
+
+    /// The `k` entities whose embedding `name` is most similar (cosine) to
+    /// `query`, best first. A column read: every lane scores its share in
+    /// parallel.
+    pub fn nearest(&self, name: &str, query: &[f32], k: usize) -> Vec<(String, f32)> {
+        let Some(col) = self.catalog.col(&Key::Vector(name.to_string())) else {
+            return Vec::new();
+        };
+        let qn = query.iter().map(|x| x * x).sum::<f32>().sqrt();
+        if qn == 0.0 || k == 0 {
+            return Vec::new();
+        }
+        let best = |mut v: Vec<(f32, RowId)>| {
+            v.sort_unstable_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
+            v.truncate(k);
+            v
+        };
+        let parts: Vec<Vec<(f32, RowId)>> = thread::scope(|s| {
+            let handles: Vec<_> = self
+                .lanes
+                .iter()
+                .map(|lane| {
+                    s.spawn(move || {
+                        let mut scored = Vec::new();
+                        lane.column(col, |r, v| {
+                            if let Some(x) = v.as_vector() {
+                                if x.len() == query.len() {
+                                    let dot: f32 = x.iter().zip(query).map(|(a, b)| a * b).sum();
+                                    let xn = x.iter().map(|a| a * a).sum::<f32>().sqrt();
+                                    if xn > 0.0 {
+                                        scored.push((dot / (qn * xn), r));
+                                    }
+                                }
+                            }
+                        });
+                        best(scored)
+                    })
+                })
+                .collect();
+            handles
+                .into_iter()
+                .map(|h| h.join().expect("scan thread panicked"))
+                .collect()
+        });
+        best(parts.into_iter().flatten().collect())
+            .into_iter()
+            .map(|(score, r)| (self.catalog.name(r).to_string(), score))
+            .collect()
     }
 
     /// The document (or single value) stored at `path` of an entity.
@@ -993,17 +1209,29 @@ impl Store {
         cells
     }
 
-    /// One field across every entity that has it: `(entity, value)` in
-    /// order of entity creation.
+    /// `column(path)`: one field across every entity that has it,
+    /// `(entity, value)` in order of entity creation.
     pub fn column(&self, path: &str) -> Result<Vec<(String, Value)>> {
         let Some(col) = self.field_col(path)? else {
             return Ok(Vec::new());
         };
-        Ok(self
-            .column_cells(col)
+        Ok(self.named_column(col))
+    }
+
+    /// One key of any kind across every entity: a field, an edge, an
+    /// embedding or one time bucket of a series.
+    pub fn column_of(&self, key: &Key) -> Vec<(String, Value)> {
+        self.catalog
+            .col(key)
+            .map(|col| self.named_column(col))
+            .unwrap_or_default()
+    }
+
+    fn named_column(&self, col: ColumnId) -> Vec<(String, Value)> {
+        self.column_cells(col)
             .into_iter()
             .map(|(r, v)| (self.catalog.name(r).to_string(), v))
-            .collect())
+            .collect()
     }
 
     /// Entities with an edge `label` pointing to `target` (a column read).
@@ -1045,9 +1273,22 @@ impl Store {
     /// Count, sum, minimum and maximum of a numeric field over all
     /// entities, every lane scanned by its own thread.
     pub fn aggregate(&self, path: &str) -> Result<Aggregate> {
-        let Some(col) = self.field_col(path)? else {
-            return Ok(Aggregate::default());
-        };
+        Ok(self
+            .field_col(path)?
+            .map(|col| self.aggregate_col(col))
+            .unwrap_or_default())
+    }
+
+    /// [`Store::aggregate`] over a key of any kind, for example one time
+    /// bucket of a series.
+    pub fn aggregate_of(&self, key: &Key) -> Aggregate {
+        self.catalog
+            .col(key)
+            .map(|col| self.aggregate_col(col))
+            .unwrap_or_default()
+    }
+
+    fn aggregate_col(&self, col: ColumnId) -> Aggregate {
         let parts: Vec<Aggregate> = thread::scope(|s| {
             let handles: Vec<_> = self
                 .lanes
@@ -1069,9 +1310,9 @@ impl Store {
                 .map(|h| h.join().expect("scan thread panicked"))
                 .collect()
         });
-        Ok(parts
+        parts
             .into_iter()
-            .fold(Aggregate::default(), Aggregate::merge))
+            .fold(Aggregate::default(), Aggregate::merge)
     }
 
     pub fn stats(&self) -> Stats {

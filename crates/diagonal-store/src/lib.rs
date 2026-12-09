@@ -18,7 +18,7 @@
 //!     .link("customer/42", "bought", "product/9");
 //! db.commit(tx)?;
 //!
-//! let everything = db.entity("customer/42");          // row read
+//! let everything = db.row("customer/42");             // row read
 //! let buyers = db.in_edges("product/9", "bought");    // column read
 //! let total = db.aggregate("balance")?;               // parallel column scan
 //! # Ok::<(), diagonal_store::Error>(())
@@ -34,7 +34,7 @@ mod tile;
 mod value;
 mod wal;
 
-pub use catalog::{ColumnId, Key, RowId};
+pub use catalog::{ColumnId, Key, RowId, Shape};
 pub use error::{Error, Result};
 pub use json::Json;
 pub use store::{Aggregate, EntityView, LaneStats, Options, Placement, Stats, Store, Tx};

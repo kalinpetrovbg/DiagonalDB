@@ -50,6 +50,34 @@ impl Json {
         }
     }
 
+    pub fn as_str(&self) -> Option<&str> {
+        match self {
+            Json::Str(s) => Some(s),
+            _ => None,
+        }
+    }
+
+    pub fn as_i64(&self) -> Option<i64> {
+        match self {
+            Json::Int(i) => Some(*i),
+            Json::Float(f) if f.fract() == 0.0 && f.abs() < 9.0e15 => Some(*f as i64),
+            _ => None,
+        }
+    }
+
+    pub fn as_f64(&self) -> Option<f64> {
+        match self {
+            Json::Int(i) => Some(*i as f64),
+            Json::Float(f) => Some(*f),
+            _ => None,
+        }
+    }
+
+    /// An object built from `(key, value)` pairs.
+    pub fn object<'a>(pairs: impl IntoIterator<Item = (&'a str, Json)>) -> Json {
+        Json::Object(pairs.into_iter().map(|(k, v)| (k.to_string(), v)).collect())
+    }
+
     pub fn as_array(&self) -> Option<&[Json]> {
         match self {
             Json::Array(a) => Some(a),
@@ -336,6 +364,14 @@ impl From<Value> for Json {
             Value::Str(s) => Json::Str(s),
             Value::EmptyObject => Json::Object(BTreeMap::new()),
             Value::EmptyArray => Json::Array(Vec::new()),
+            Value::Vector(v) => {
+                // Through the shortest decimal text, so 0.2f32 prints as 0.2.
+                Json::Array(
+                    v.into_iter()
+                        .map(|x| Json::Float(x.to_string().parse().unwrap_or(f64::from(x))))
+                        .collect(),
+                )
+            }
         }
     }
 }
