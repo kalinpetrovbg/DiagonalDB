@@ -1,0 +1,9 @@
+[package]
+name = "diagonal-core"
+description = "DiagonalDB storage layouts: row, columnar and diagonal placement of table cells across lanes."
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+authors.workspace = true
+
+[dependencies]

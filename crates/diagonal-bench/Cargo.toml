@@ -1,0 +1,11 @@
+[package]
+name = "diagonal-bench"
+description = "Phase 0 experiments: compares row, columnar and diagonal layouts with a lane simulator and a real thread-per-lane executor."
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+authors.workspace = true
+publish = false
+
+[dependencies]
+diagonal-core = { path = "../diagonal-core" }

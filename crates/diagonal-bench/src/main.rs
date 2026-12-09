@@ -1,0 +1,224 @@
+//! Phase 0 experiment: is a diagonal layout better than row and column layouts?
+//!
+//! ```text
+//! cargo run --release -p diagonal-bench            # simulator + real executor
+//! cargo run --release -p diagonal-bench -- sim     # simulator only
+//! cargo run --release -p diagonal-bench -- real    # real executor only
+//! cargo run --release -p diagonal-bench -- --quick # smaller runs
+//! ```
+//!
+//! Output is Markdown, ready to paste into docs.
+
+mod real;
+mod sim;
+mod workload;
+
+use std::sync::Arc;
+
+use diagonal_core::{LayoutKind, Shape, Table};
+use sim::CostModel;
+use workload::{generate, Workload};
+
+const COST_MODELS: [CostModel; 4] = [
+    CostModel {
+        name: "in-memory, lane = CPU core",
+        request_us: 0.5,
+        run_us: 0.08,
+        byte_us: 0.0001,
+        cell_bytes: 8.0,
+    },
+    CostModel {
+        name: "lane = NVMe drive",
+        request_us: 5.0,
+        run_us: 80.0,
+        byte_us: 0.0005,
+        cell_bytes: 8.0,
+    },
+    CostModel {
+        name: "lane = cluster node (8-byte cells)",
+        request_us: 100.0,
+        run_us: 0.08,
+        byte_us: 0.001,
+        cell_bytes: 8.0,
+    },
+    CostModel {
+        name: "lane = cluster node (4 KB cells: embeddings, documents)",
+        request_us: 100.0,
+        run_us: 0.08,
+        byte_us: 0.001,
+        cell_bytes: 4096.0,
+    },
+];
+
+fn workloads(scale: usize) -> Vec<(Workload, usize)> {
+    vec![
+        (Workload::PointUniform, 200_000 / scale),
+        (Workload::PointZipf, 200_000 / scale),
+        (Workload::ScanUniform, 2_000 / scale),
+        (Workload::ScanHot, 2_000 / scale),
+        (
+            Workload::Mixed {
+                scan_fraction: 0.01,
+            },
+            100_000 / scale,
+        ),
+    ]
+}
+
+fn rate(x: f64) -> String {
+    if x >= 1e6 {
+        format!("{:.2}M/s", x / 1e6)
+    } else if x >= 1e3 {
+        format!("{:.1}k/s", x / 1e3)
+    } else {
+        format!("{x:.0}/s")
+    }
+}
+
+fn dur(us: f64) -> String {
+    if us.is_nan() {
+        "-".into()
+    } else if us < 1e3 {
+        format!("{us:.1}µs")
+    } else if us < 1e6 {
+        format!("{:.2}ms", us / 1e3)
+    } else {
+        format!("{:.2}s", us / 1e6)
+    }
+}
+
+fn header() {
+    let names: Vec<&str> = LayoutKind::ALL.iter().map(|k| k.name()).collect();
+    println!("| workload | {} |", names.join(" | "));
+    println!("|---|{}", "---|".repeat(names.len()));
+}
+
+fn run_sim(scale: usize) {
+    let shape = Shape::new(1 << 20, 16, 8).unwrap();
+    let clients = 32;
+    println!("## Simulator\n");
+    println!(
+        "{} rows × {} columns over {} lanes, {clients} concurrent clients. \
+         Each cell: throughput, p99 latency, lane imbalance (busiest lane ÷ average; 1.00 = perfectly even). \
+         In the mixed workload the latency is the p99 of the point reads, the ones a user waits for.\n",
+        shape.rows, shape.cols, shape.lanes
+    );
+    for cost in &COST_MODELS {
+        println!("### {}\n", cost.name);
+        header();
+        for (wl, count) in workloads(scale) {
+            let ops = generate(wl, shape, count, 42);
+            let cells: Vec<String> = LayoutKind::ALL
+                .iter()
+                .map(|&kind| {
+                    let r = sim::simulate(kind, shape, cost, clients, &ops);
+                    let p99 = if ops.iter().any(|o| matches!(o, workload::Op::Row(_))) {
+                        r.point_p99_us
+                    } else {
+                        r.scan_p99_us
+                    };
+                    format!(
+                        "{} · p99 {} · {:.2}×",
+                        rate(r.ops_per_sec),
+                        dur(p99),
+                        r.lane_imbalance
+                    )
+                })
+                .collect();
+            println!("| {} | {} |", wl.name(), cells.join(" | "));
+        }
+        println!();
+    }
+
+    let cost = &COST_MODELS[2];
+    let wl = Workload::Mixed {
+        scan_fraction: 0.01,
+    };
+    println!(
+        "### Scaling: mixed workload, {}, throughput by lane count\n",
+        cost.name
+    );
+    println!(
+        "| lanes | {} |",
+        LayoutKind::ALL.map(|k| k.name()).join(" | ")
+    );
+    println!("|---|{}", "---|".repeat(LayoutKind::ALL.len()));
+    for lanes in [1, 2, 4, 8, 16, 32] {
+        let shape = Shape::new(1 << 20, 16, lanes).unwrap();
+        let ops = generate(wl, shape, 100_000 / scale, 7);
+        let cells: Vec<String> = LayoutKind::ALL
+            .iter()
+            .map(|&kind| {
+                let r = sim::simulate(kind, shape, cost, clients, &ops);
+                format!("{} · p99 {}", rate(r.ops_per_sec), dur(r.point_p99_us))
+            })
+            .collect();
+        println!("| {lanes} | {} |", cells.join(" | "));
+    }
+    println!();
+}
+
+fn run_real(scale: usize) {
+    let shape = Shape::new(1 << 20, 16, 8).unwrap();
+    let clients = 16;
+    let cores = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(0);
+    println!("## Real executor (one OS thread per lane)\n");
+    println!(
+        "{} rows × {} columns of u64 ({} MB) over {} lane threads, {clients} client threads, {cores} logical CPUs. \
+         Each cell: throughput, p99 latency (point reads where present, otherwise scans).\n",
+        shape.rows,
+        shape.cols,
+        shape.rows * shape.cols * 8 / (1 << 20),
+        shape.lanes
+    );
+    let wls = workloads(scale);
+    let mut results: Vec<Vec<String>> = vec![Vec::new(); wls.len()];
+    let mut checksums: Vec<Vec<u64>> = vec![Vec::new(); wls.len()];
+    for kind in LayoutKind::ALL {
+        let table = Arc::new(Table::build(kind, shape, |r, c| {
+            (r as u64).wrapping_mul(31).wrapping_add(c as u64)
+        }));
+        let exec = real::Executor::new(table);
+        for (i, &(wl, count)) in wls.iter().enumerate() {
+            let ops = generate(wl, shape, count, 42);
+            let _warmup = real::run(&exec, clients, &ops[..ops.len().min(1000)]);
+            let r = real::run(&exec, clients, &ops);
+            let p99 = if r.point_p99_us.is_nan() {
+                r.scan_p99_us
+            } else {
+                r.point_p99_us
+            };
+            results[i].push(format!("{} · p99 {}", rate(r.ops_per_sec), dur(p99)));
+            checksums[i].push(r.checksum);
+        }
+    }
+    header();
+    for (i, (wl, _)) in wls.iter().enumerate() {
+        println!("| {} | {} |", wl.name(), results[i].join(" | "));
+    }
+    let consistent = checksums.iter().all(|c| c.windows(2).all(|w| w[0] == w[1]));
+    println!(
+        "\nAll layouts returned identical results: {}\n",
+        if consistent { "yes" } else { "NO" }
+    );
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let scale = if args.iter().any(|a| a == "--quick") {
+        10
+    } else {
+        1
+    };
+    let only_sim = args.iter().any(|a| a == "sim");
+    let only_real = args.iter().any(|a| a == "real");
+    println!("# DiagonalDB phase 0 results\n");
+    if !only_real {
+        run_sim(scale);
+    }
+    if !only_sim {
+        run_real(scale);
+    }
+}
