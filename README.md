@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="assets/diagonaldb-logo.svg" width="160" alt="DiagonalDB Logo"/>
+<img src="diagonalDB-logo.svg" width="160" alt="DiagonalDB Logo"/>
 
 # DiagonalDB
 
