@@ -360,7 +360,9 @@ parity where a failure must not be visible.
 | 0f ✅ | Writes: write-ahead log, memtable, sealing tiles with parity | Done (analytic): same latency for all schemes; column parity ingests 33–68% more than 3 copies |
 | 0g ✅ | Graphs as an entity × entity matrix ([matrix-model.md](matrix-model.md)) | Done: in memory the diagonal gives 2.6× the throughput of by-source storage on popular vertices and the most even storage; the 2D grid wins across a cluster |
 | 1a ✅ | Storage engine for the Entity Matrix ([phase1-engine.md](phase1-engine.md)): fields, documents and edges in one store; WAL, tiles, compaction, recovery | Done: 500k cells/s ingest, 6 bytes per cell on disk, ~10 µs whole-entity reads; the diagonal's row reads are 22% behind by-row in one process |
-| 1b | One executor per lane, key-value keys, exact model rotation, MCP server | An agent uses the store as its memory; lanes become real units of parallelism |
+| 1b ✅ | Five shapes (table, JSON, graph, vector, history), the shape rotation as a placement, `row` / `column` / `shape` / `nearest` API, MCP server ([phase1b-shapes.md](phase1b-shapes.md)) | Done: an agent uses the store as its memory over MCP; the shape rotation reads a row from 5 lanes and is 6% behind by-row, against 21% for the pure diagonal |
+| 1c | The same agent-memory workload on PostgreSQL (tables + JSONB + edge table + pgvector) | Decides whether the model beats Postgres on 2 of 4: speed, hot entities, analytics, simplicity |
+| 1d | One executor per lane, hot-entity workloads in the engine | Lanes become real units of parallelism |
 | 1c | Same agent-memory workload on PostgreSQL | Clearly better on at least two of: speed, hot entities, analytics, simplicity of cross-model queries |
 | 1 | On-disk format for the Entity Matrix: tiles, lanes, dense and sparse column segments, row index, compression | Persisted data survives restart, compression ratio close to columnar |
 | 2 | Engine: write-ahead log, memtable flushed into diagonal tiles, parallel reads | Sustained writes plus reads in one process |

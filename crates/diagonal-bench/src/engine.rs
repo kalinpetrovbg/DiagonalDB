@@ -6,12 +6,15 @@ use std::fs;
 use std::path::Path;
 use std::time::Instant;
 
-use diagonal_store::{Json, Options, Placement, Store, Tx};
+use diagonal_store::{Json, Key, Options, Placement, Shape, Store, Tx};
 
 use crate::workload::{percentile, Rng, Zipf};
 use crate::{dur, rate};
 
 const PLANS: [&str; 4] = ["free", "basic", "pro", "enterprise"];
+const DIMS: usize = 32;
+const DAYS: i64 = 7;
+const FIRST_DAY: i64 = 20_430;
 const CITIES: [&str; 6] = ["Sofia", "Plovdiv", "Varna", "Berlin", "Lisbon", "Austin"];
 
 fn disk_bytes(dir: &Path) -> u64 {
@@ -72,6 +75,11 @@ fn load(db: &mut Store, customers: usize, products: usize) -> usize {
             if c > 0 && rng.below(10) < 3 {
                 tx.link(&id, "referred", &format!("customer/{}", rng.below(c)));
             }
+            let embedding = (0..DIMS).map(|_| rng.unit() as f32 - 0.5).collect();
+            tx.set_vector(&id, "embedding", embedding);
+            for day in 0..DAYS {
+                tx.record(&id, "usage", FIRST_DAY + day, rng.below(500) as i64);
+            }
         }
         ops += tx.len();
         db.commit(tx).expect("commit");
@@ -98,17 +106,24 @@ pub fn run(scale: usize) {
     let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
     println!("## Engine: agent memory in the Entity Matrix\n");
     println!(
-        "{customers} customers, each with 4 fields, a profile document, a ticket document, \
-         8 `bought` edges to {products} products (Zipf 1.0) and sometimes a `referred` edge. \
-         {lanes} lanes, `fsync` off, {threads} hardware threads. Wall-clock time.\n"
+        "{customers} customers, each with all five shapes: 4 table fields, a profile and a ticket \
+         document, 8 `bought` edges to {products} products (Zipf 1.0) and sometimes a `referred` \
+         edge, a {DIMS}-dimension embedding and {DAYS} days of usage history. {lanes} lanes, \
+         `fsync` off, {threads} hardware threads. Wall-clock time.\n"
     );
-    println!(
-        "| placement | cells | ingest (cells) | seal + compact | disk / cell | lane imbalance | reopen | \
-         entity read (1 thread) | entity p99 | entity read ({threads} threads) | field get | \
-         in-edges of top product | `sum(balance)` |"
-    );
-    println!("|---|---|---|---|---|---|---|---|---|---|---|---|---|");
-    for placement in [Placement::ByRow, Placement::Banded(4), Placement::Diagonal] {
+    let mut storage = vec![
+        "| placement | lanes per row | cells | ingest (cells) | seal + compact | disk / cell | lane imbalance | reopen |".to_string(),
+        "|---|---|---|---|---|---|---|---|".to_string(),
+    ];
+    let mut reads = vec![
+        format!(
+            "| placement | `row` (1 thread) | `row` p99 | `row` ({threads} threads) | `get` | \
+             `in_edges` of top product | `aggregate(balance)` | one day of usage | \
+             `nearest` k=10 | `shape(table)` |"
+        ),
+        "|---|---|---|---|---|---|---|---|---|---|".to_string(),
+    ];
+    for placement in [Placement::ByRow, Placement::Diagonal, Placement::Shapes(1)] {
         let dir = std::env::temp_dir().join(format!(
             "diagonaldb-bench-{}",
             placement.to_string().replace([' ', '='], "-")
@@ -143,7 +158,7 @@ pub fn run(scale: usize) {
             .map(|_| format!("customer/{}", rng.below(customers)))
             .collect();
         let (entity_rate, entity_p99) = time_each(picks.len(), |i| {
-            assert!(db.entity(&picks[i]).is_some());
+            assert!(db.row(&picks[i]).is_some());
         });
         let start = Instant::now();
         std::thread::scope(|s| {
@@ -151,7 +166,7 @@ pub fn run(scale: usize) {
                 let (db, picks) = (&db, &picks);
                 s.spawn(move || {
                     for name in picks.iter().skip(t).step_by(threads) {
-                        assert!(db.entity(name).is_some());
+                        assert!(db.row(name).is_some());
                     }
                 });
             }
@@ -174,23 +189,53 @@ pub fn run(scale: usize) {
         }
         let sum_time = t.elapsed().as_secs_f64() / runs as f64;
         assert_eq!(agg.unwrap().count as usize, customers);
-        println!(
-            "| {placement} | {:.2}M | {} | {} | {:.1} B | {:.2}× | {} | {} | {} | {} | {} | {} ({buyers} buyers) | {} |",
+        let day = Key::Series {
+            name: "usage".into(),
+            bucket: FIRST_DAY + 3,
+        };
+        let t = Instant::now();
+        for _ in 0..runs {
+            assert_eq!(db.aggregate_of(&day).count as usize, customers);
+        }
+        let day_time = t.elapsed().as_secs_f64() / runs as f64;
+        let query: Vec<f32> = (0..DIMS).map(|_| rng.unit() as f32 - 0.5).collect();
+        let t = Instant::now();
+        for _ in 0..runs {
+            assert_eq!(db.nearest("embedding", &query, 10).len(), 10);
+        }
+        let nearest_time = t.elapsed().as_secs_f64() / runs as f64;
+        let t = Instant::now();
+        assert_eq!(db.shape(Shape::Table).len(), customers);
+        let shape_time = t.elapsed().as_secs_f64();
+        let touched = db.stats().lanes.len().min(match placement {
+            Placement::ByRow => 1,
+            Placement::Shapes(w) => 5 * w,
+            _ => lanes,
+        });
+        storage.push(format!(
+            "| {placement} | {touched} | {:.2}M | {} | {} | {:.1} B | {:.2}× | {} |",
             cells as f64 / 1e6,
             rate(cells as f64 / ingest),
             dur(sealing * 1e6),
             bytes as f64 / cells as f64,
             stats.imbalance(),
             dur(reopen * 1e6),
+        ));
+        reads.push(format!(
+            "| {placement} | {} | {} | {} | {} | {} ({buyers} buyers) | {} | {} | {} | {} |",
             rate(entity_rate),
             dur(entity_p99),
             rate(parallel_rate),
             rate(get_rate),
             dur(in_edges * 1e6),
             dur(sum_time * 1e6),
-        );
+            dur(day_time * 1e6),
+            dur(nearest_time * 1e6),
+            dur(shape_time * 1e6),
+        ));
         drop(db);
         let _ = fs::remove_dir_all(&dir);
     }
-    println!();
+    println!("### Writes and storage\n\n{}\n", storage.join("\n"));
+    println!("### Reads\n\n{}\n", reads.join("\n"));
 }

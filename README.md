@@ -51,7 +51,16 @@ Row stores keep rows together. Column stores keep columns together. DiagonalDB p
 - **Phase 0f (done):** the write path: Raft-replicated WAL, memtable, tiles sealed with parity in one batch. Same write latency for every scheme; column parity sustains 33–68% more ingest than 3 copies (analytic). Results: [docs/phase0f-results.md](docs/phase0f-results.md).
 - **Phase 0g (done):** graphs as an entity × entity matrix. In memory the diagonal is the best layout for power-law graphs: 2.6× the throughput of storing edges by source on popular vertices, 5–18× lower p99, and the most even storage. Results: [docs/matrix-model.md](docs/matrix-model.md#5-first-evidence-power-law-graphs-phase-0g).
 - **Phase 1a (done):** the storage engine `diagonal-store`: fields, JSON documents and graph edges in one store, with a write-ahead log, sealed diagonal tiles, compaction and crash recovery. 500k cells/s ingest, 6 bytes per cell, ~10 µs to read a whole entity. Results: [docs/phase1-engine.md](docs/phase1-engine.md).
-- **Phase 1b (next):** one executor per lane, key-value keys and the model rotation ([docs/matrix-model.md](docs/matrix-model.md#the-model-rotation)), an MCP server for agents.
+- **Phase 1b (done):** all five shapes (table, JSON, graph, vector, history) in one store, the shape rotation as a placement (a row read touches 5 lanes), `row` / `column` / `shape` / `nearest` reads, and `diagonaldb-mcp`, an MCP server that lets an AI agent use the store as its memory. Results: [docs/phase1b-shapes.md](docs/phase1b-shapes.md).
+- **Phase 1c (next):** the same agent-memory workload on PostgreSQL + JSONB + pgvector, as the yardstick.
+
+```powershell
+docker build -t diagonaldb-mcp .
+```
+
+```powershell
+claude mcp add diagonaldb -- docker run -i --rm -v diagonaldb-data:/data diagonaldb-mcp
+```
 
 ## License
 

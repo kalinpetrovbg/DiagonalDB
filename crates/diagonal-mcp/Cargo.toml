@@ -1,0 +1,14 @@
+[package]
+name = "diagonal-mcp"
+description = "MCP server for DiagonalDB: lets an AI agent use the Entity Matrix as its memory over the Model Context Protocol (stdio)."
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+authors.workspace = true
+
+[[bin]]
+name = "diagonaldb-mcp"
+path = "src/main.rs"
+
+[dependencies]
+diagonal-store = { path = "../diagonal-store" }
