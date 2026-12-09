@@ -45,6 +45,14 @@ offset(r, c) = c * (rows / N) + r / N
 
 No index is needed: the address of every cell is pure arithmetic.
 
+![Which lane each cell goes to in four layouts](img/layouts.svg)
+
+*Each colour is a lane. In a row store a whole row is one colour (one lane);
+in a column-per-lane store a whole column is one colour. In the diagonal,
+every row and every column contains every colour, so reading either one
+uses all lanes. The banded diagonal (`k = 2`) is in between: each row uses 2
+lanes, each column still uses all 4.*
+
 ### Properties
 
 | | Row store | Column store | Diagonal |
@@ -89,6 +97,13 @@ lane(r, c) = (r + (c mod k) * (N / k)) mod N
 | `1` | sharded column store (a row lives on one lane) |
 | `N` | pure diagonal (a row spans every lane) |
 | `1 < k < N` | **banded diagonal**: a new family between the two |
+
+```mermaid
+flowchart LR
+    K1["k = 1<br/>sharded column store<br/>row on 1 lane"] --> K2["k = 2"] --> K4["k = 4<br/>banded diagonal"] --> KN["k = N<br/>pure diagonal<br/>row on all lanes"]
+    K1 -.- A1["most throughput under heavy load<br/>best on very parallel lanes (NVMe)"]
+    KN -.- AN["lowest latency at light load<br/>perfect balance, failure-transparent reads"]
+```
 
 With a band of width `k`:
 
@@ -165,6 +180,24 @@ idea in storage: the RAID-DP and EVENODD codes used in disk arrays.
 
 ### Failover sequence
 
+```mermaid
+sequenceDiagram
+    participant L as Lane 3 (fails)
+    participant M as Metadata service (Raft)
+    participant C as Clients and planner
+    participant S as Surviving lanes
+    L--xM: heartbeats stop
+    M->>M: new epoch: lane 3 down
+    M-->>C: lane map, epoch 42
+    C->>S: reads skip lane 3, ask k other lanes instead
+    S-->>C: data + parity shards
+    C->>C: decode missing cells (µs)
+    Note over C,S: degraded mode: no data moved, no promotion
+    M->>S: rebuild lane 3 onto a replacement
+    S-->>M: rebuilt
+    M-->>C: epoch 43: lane 3 up
+```
+
 1. **Detection.** Lanes send heartbeats to a small metadata service (a Raft
    group of 3–5 nodes, like etcd). It owns the **lane map**: which lane is
    where, with an epoch number that grows on every change.
@@ -197,10 +230,22 @@ engine therefore splits data into two tiers, as LSM trees do:
   with parity in one batch, so the parity is computed once per tile instead
   of once per write. Sealed tiles never change in place.
 
+```mermaid
+flowchart LR
+    W["Write from an agent"] --> WAL["WAL<br/>Raft, 3 copies<br/>commit = acknowledged"]
+    WAL --> MT["Memtable<br/>readable at once"]
+    MT -->|"full"| SEAL["Seal: build diagonal tiles<br/>data + column parity, one batch"]
+    SEAL --> TILES[("Sealed tiles<br/>on all lanes<br/>never changed in place")]
+    SEAL -->|"tiles durable"| TRUNC["Truncate WAL"]
+    TILES --> COMP["Compaction<br/>merge tiles, drop old versions,<br/>rewrite parity"]
+    COMP --> TILES
+```
+
 *Phase 0f ([phase0f-results.md](phase0f-results.md)):* because parity is
 computed once per sealed tile, write latency is one Raft commit for every
 scheme. Half-size sealed data lets column parity sustain 33% more ingest
 than 3 copies, and 68% more once compaction rewrites tiles three times.
+
 ### What this adds to the choice of `k`
 
 With `k = 1` (the sharded column store) a row lives on one lane, so the only
@@ -258,6 +303,12 @@ parity where a failure must not be visible.
 4. **Machine-first interface.** Later phases expose the engine to agents
    directly (MCP server, JSON API, vector columns, history of every change),
    without human-centric abstractions in the way.
+5. **One model for every shape of data.** Tables, JSON documents, graph
+   edges, embeddings and time series are all cells `(entity, key) → value`
+   of one sparse matrix, placed by the same diagonal rule. See
+   [matrix-model.md](matrix-model.md): the **Entity Matrix**. Its first test
+   (Phase 0g) shows the diagonal is the best in-memory layout for power-law
+   graphs, where popular vertices are hot rows and hot columns at once.
 
 ## 7. Roadmap
 
@@ -269,8 +320,9 @@ parity where a failure must not be visible.
 | 0d ✅ | Failover: parity per row band, degraded reads, rebuild | Done: half the storage, gentler degradation and balance confirmed; degraded scans collapse; rebuild slower |
 | 0e ✅ | Row + column parity | Done: column parity fixes degraded scans at 1.5×; row+column 2.0× degrades less than 3 copies; pure diagonal + column parity has failure-transparent point reads |
 | 0f ✅ | Writes: write-ahead log, memtable, sealing tiles with parity | Done (analytic): same latency for all schemes; column parity ingests 33–68% more than 3 copies |
-| 1 | Storage engine crate: on-disk tiles, WAL, memtable, sealing, reads | A single-node engine that persists, recovers and serves row reads and column scans |
-| 1 | On-disk format: tiles, lanes, column segments, compression | Persisted data survives restart, compression ratio close to columnar |
+| 0g ✅ | Graphs as an entity × entity matrix ([matrix-model.md](matrix-model.md)) | Done: in memory the diagonal gives 2.6× the throughput of by-source storage on popular vertices and the most even storage; the 2D grid wins across a cluster |
+| 0h | Documents with a fluid schema: dense and sparse keys, promotion of frequent JSON paths | Row and column reads of documents at column-store cost |
+| 1 | On-disk format for the Entity Matrix: tiles, lanes, dense and sparse column segments, row index, compression | Persisted data survives restart, compression ratio close to columnar |
 | 2 | Engine: write-ahead log, memtable flushed into diagonal tiles, parallel reads | Sustained writes plus reads in one process |
 | 3 | SQL subset (`SELECT`, `WHERE`, `GROUP BY`) with a lane-aware planner | Run standard benchmarks (TPC-H subset, YCSB, CH-benCHmark) |
 | 4 | Agent layer: MCP server, vector columns, change history | An AI agent uses DiagonalDB as its memory |

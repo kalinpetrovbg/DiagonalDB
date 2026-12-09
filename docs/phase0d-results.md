@@ -63,6 +63,22 @@ degraded scans drop 5× with parity against 1.8× with copies. Full output:
 | parity k=4 p=2 | 4,000 GB | 7 lanes | 17 min | 10 min |
 | parity k=6 p=2 | 6,000 GB | 7 lanes | 17 min | 14 min |
 
+```mermaid
+xychart-beta
+    title "Busiest lane after 1 failure, point reads (÷ average)"
+    x-axis ["3 copies", "parity k=4", "parity k=6"]
+    y-axis "imbalance" 0 --> 2.5
+    bar [2.11, 1.3, 1.19]
+```
+
+```mermaid
+xychart-beta
+    title "Column scans with 1 lane down (scans/s; healthy = 871)"
+    x-axis ["3 copies", "parity k=4", "parity k=6"]
+    y-axis "scans/s" 0 --> 900
+    bar [538, 187, 233]
+```
+
 ## Verdict on the four claims
 
 1. **Storage: confirmed.** Parity protects against two failures with 1.33×

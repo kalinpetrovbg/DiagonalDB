@@ -42,6 +42,30 @@ left out below.
 | 16 | mixed 1%, heavy | 9.9k/s · 17.29ms | **48.4k/s · 3.08ms** | 32.8k/s · 3.16ms | 19.8k/s · 3.43ms | 11.1k/s · 3.77ms |
 | 64 | (identical to queue depth 16) | | | | | |
 
+```mermaid
+xychart-beta
+    title "Queue depth 1: point reads, heavy load (k ops/s)"
+    x-axis ["k=1 (columnar)", "k=2", "k=4", "k=8 (diagonal)"]
+    y-axis "k ops/s" 0 --> 8
+    bar [4.5, 5.4, 5.9, 6.1]
+```
+
+```mermaid
+xychart-beta
+    title "Queue depth 4: point reads, heavy load (k ops/s)"
+    x-axis ["k=1 (columnar)", "k=2", "k=4", "k=8 (diagonal)"]
+    y-axis "k ops/s" 0 --> 25
+    bar [17.9, 21.0, 22.4, 11.8]
+```
+
+```mermaid
+xychart-beta
+    title "Queue depth 16+: point reads, heavy load (k ops/s)"
+    x-axis ["k=1 (columnar)", "k=2", "k=4", "k=8 (diagonal)"]
+    y-axis "k ops/s" 0 --> 70
+    bar [68.4, 40.8, 22.4, 11.8]
+```
+
 ## What the results say
 
 1. **The Phase 0b NVMe win does not survive realistic drives.** At queue

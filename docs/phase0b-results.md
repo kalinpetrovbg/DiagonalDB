@@ -72,6 +72,22 @@ throughput · p99 latency of point reads (of scans for the scan workload).
 The real run oversubscribes 4 CPUs with 24 threads, so the extra messages of
 a wide band cost more here than they would on a machine with a core per lane.
 
+```mermaid
+xychart-beta
+    title "Light load: point-read p99 on NVMe lanes (µs)"
+    x-axis ["k=1 (columnar)", "k=2", "k=4", "k=8 (diagonal)"]
+    y-axis "p99 µs" 0 --> 1400
+    bar [1290, 645, 325, 165]
+```
+
+```mermaid
+xychart-beta
+    title "Heavy load: point reads on cluster nodes (k ops/s)"
+    x-axis ["k=1 (columnar)", "k=2", "k=4", "k=8 (diagonal)"]
+    y-axis "k ops/s" 0 --> 60
+    bar [57.6, 34.5, 19.0, 10.0]
+```
+
 ## What the results say
 
 1. **`k` is a clean dial between latency and throughput.** Scans are

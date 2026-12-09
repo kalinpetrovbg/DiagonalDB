@@ -31,6 +31,10 @@ DiagonalDB is an ambitious database engine project written in Rust, exploring an
 
 Row stores keep rows together. Column stores keep columns together. DiagonalDB places every cell along the **diagonals** of a table, so rows and columns are both spread evenly over every core, disk or node. Read the full idea: [docs/diagonal-storage.md](docs/diagonal-storage.md).
 
+![Which lane each cell goes to in four layouts](docs/img/layouts.svg)
+
+**The Entity Matrix.** Tables, JSON documents, graph edges, embeddings and time series are all stored as cells `(entity, key) → value` of one sparse matrix and placed by the same diagonal rule. That puts an AI agent's facts, documents, relationships, vectors and history in one engine instead of five. See [docs/matrix-model.md](docs/matrix-model.md).
+
 ## Development Status
 
 🚧 Currently in research and early development.
@@ -41,7 +45,9 @@ Row stores keep rows together. Column stores keep columns together. DiagonalDB p
 - **Phase 0d (done):** failover with parity in every row against 3 copies. Half the storage, gentler degradation and no hotspot after a failure, but degraded column scans collapse and rebuild is slower. Results: [docs/phase0d-results.md](docs/phase0d-results.md).
 - **Phase 0e (done):** parity in the column direction too. Column parity (1.5× storage) fixes degraded scans; row + column parity (2.0×) degrades less than 3 copies; the pure diagonal with column parity keeps point reads unchanged when lanes die. Results: [docs/phase0e-results.md](docs/phase0e-results.md).
 - **Phase 0f (done):** the write path: Raft-replicated WAL, memtable, tiles sealed with parity in one batch. Same write latency for every scheme; column parity sustains 33–68% more ingest than 3 copies (analytic). Results: [docs/phase0f-results.md](docs/phase0f-results.md).
-- **Phase 1 (next):** the storage engine itself: on-disk diagonal tiles, WAL, memtable, sealing, recovery.
+- **Phase 0g (done):** graphs as an entity × entity matrix. In memory the diagonal is the best layout for power-law graphs: 2.6× the throughput of storing edges by source on popular vertices, 5–18× lower p99, and the most even storage. Results: [docs/matrix-model.md](docs/matrix-model.md#5-first-evidence-power-law-graphs-phase-0g).
+- **Phase 0h (next):** documents with a fluid schema in the Entity Matrix.
+- **Phase 1:** the storage engine itself, with the Entity Matrix as its data model.
 
 ## License
 
