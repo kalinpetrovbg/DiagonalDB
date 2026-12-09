@@ -13,6 +13,7 @@
 //! cargo run --release -p diagonal-bench -- graph    # power-law graph as an entity x entity matrix
 //! cargo run --release -p diagonal-bench -- engine   # the real storage engine on agent-memory data
 //! cargo run --release -p diagonal-bench -- hot      # many writers on a few hot entities
+//! cargo run --release -p diagonal-bench -- placement # Phase 1f: does the diagonal earn its place?
 //! cargo run --release -p diagonal-bench -- --quick # smaller runs
 //! ```
 //!
@@ -27,6 +28,7 @@ mod pgcompare;
 #[cfg(feature = "postgres")]
 mod pghot;
 mod phase0d;
+mod placement;
 mod real;
 mod sim;
 mod workload;
@@ -528,7 +530,8 @@ fn main() {
         || has("engine")
         || has("hot")
         || has("postgres")
-        || has("postgres-hot");
+        || has("postgres-hot")
+        || has("placement");
     if !any_mode || has("sim") {
         println!("# DiagonalDB phase 0 results\n");
         run_sim(scale);
@@ -570,6 +573,9 @@ fn main() {
         pgcompare::run(scale, conn);
         #[cfg(not(feature = "postgres"))]
         eprintln!("the postgres mode needs --features postgres (server: {conn})");
+    }
+    if has("placement") {
+        placement::run();
     }
     if has("hot") {
         hot::run(scale, None);

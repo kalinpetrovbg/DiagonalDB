@@ -1423,6 +1423,31 @@ impl Store {
         Ok(value)
     }
 
+    /// The id the catalog gave entity `name`: placements map ids to lanes.
+    pub fn row_id(&self, name: &str) -> Option<RowId> {
+        read(&self.catalog).row(name)
+    }
+
+    /// The id the catalog gave column `key`.
+    pub fn column_id(&self, key: &Key) -> Option<ColumnId> {
+        read(&self.catalog).col(key)
+    }
+
+    /// Every live cell as `(row, column, shape of the column)`, read row by
+    /// row at one snapshot. Lets experiments place the same cells in other
+    /// ways.
+    pub fn cell_ids(&self) -> Vec<(RowId, ColumnId, Shape)> {
+        let cat = read(&self.catalog);
+        let snap = self.snapshot();
+        let mut out = Vec::new();
+        for row in 0..cat.rows_len() as RowId {
+            for (col, _) in self.row_cells(row, snap.ts) {
+                out.push((row, col, cat.shape(col)));
+            }
+        }
+        out
+    }
+
     /// `row(entity)`: everything about one entity, in every shape, read from
     /// the lanes its row spans at one snapshot.
     pub fn row(&self, entity: &str) -> Option<EntityView> {
