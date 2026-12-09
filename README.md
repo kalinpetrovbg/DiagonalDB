@@ -19,6 +19,10 @@
 
 *Rethinking data. Redefining intelligence.*
 
+<img src="docs/img/principle.svg" width="100%" alt="Store diagonally, read by row or by column"/>
+
+**Store diagonally. Read by row or by column. Get the whole answer either way.**
+
 </div>
 
 ## Our Vision
@@ -30,10 +34,6 @@ DiagonalDB is an ambitious database engine project written in Rust, exploring an
 **A new database paradigm for a new era of computing.**
 
 Row stores keep rows together. Column stores keep columns together. DiagonalDB places every cell along the **diagonals** of a table, so rows and columns are both spread evenly over every core, disk or node. Read the full idea: [docs/diagonal-storage.md](docs/diagonal-storage.md).
-
-**The principle: store diagonally, read by row or by column, and get the whole answer either way.**
-
-![Store diagonally, read by row or by column](docs/img/principle.svg)
 
 ![Which lane each cell goes to in four layouts](docs/img/layouts.svg)
 
