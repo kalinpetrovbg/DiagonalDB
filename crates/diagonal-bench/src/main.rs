@@ -8,6 +8,7 @@
 //! cargo run --release -p diagonal-bench -- bands-real # banded diagonal, real executor
 //! cargo run --release -p diagonal-bench -- qd      # NVMe lanes with queue depth
 //! cargo run --release -p diagonal-bench -- failover # reads and rebuild with dead lanes
+//! cargo run --release -p diagonal-bench -- parity2  # row, column and row+column parity
 //! cargo run --release -p diagonal-bench -- --quick # smaller runs
 //! ```
 //!
@@ -347,7 +348,8 @@ fn main() {
         || has("bands")
         || has("bands-real")
         || has("qd")
-        || has("failover");
+        || has("failover")
+        || has("parity2");
     if !any_mode || has("sim") {
         println!("# DiagonalDB phase 0 results\n");
         run_sim(scale);
@@ -363,6 +365,9 @@ fn main() {
     }
     if !any_mode || has("failover") {
         phase0d::run(scale);
+    }
+    if !any_mode || has("parity2") {
+        phase0d::run_0e(scale);
     }
     if !any_mode || has("bands-real") {
         let kinds = band_kinds(8);

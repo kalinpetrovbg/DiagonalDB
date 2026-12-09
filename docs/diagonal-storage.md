@@ -1,6 +1,6 @@
 # Diagonal storage: the idea behind DiagonalDB
 
-*Author: Kalin Petrov · First written: 2026-12-09 · Status: research (Phases 0 to 0d done, Phase 0e next)*
+*Author: Kalin Petrov · First written: 2026-12-09 · Status: research (Phases 0 to 0e done, Phase 0f next)*
 
 ## 1. The question
 
@@ -123,7 +123,7 @@ table or per segment, from the observed load and how parallel each lane is.
 
 ## 5. Failover: what happens when a lane dies
 
-*Design. Simulated in Phase 0d ([phase0d-results.md](phase0d-results.md)): storage, degraded point reads and balance confirmed; faster rebuild rejected; degraded column scans need column parity too.*
+*Design, simulated in Phases 0d and 0e ([phase0d-results.md](phase0d-results.md), [phase0e-results.md](phase0e-results.md)): storage, degraded reads and balance confirmed; faster rebuild rejected; column parity added for scans.*
 
 ### The problem is different from a row store
 
@@ -215,9 +215,27 @@ failures, on 8 cluster nodes:
   **1.30×**; point-read p99 with parity barely moves;
 - **degraded column scans collapse with row parity** (4.7× slower against
   1.6× for copies): rebuilding one column's lost segment needs whole row
-  shards. The fix is parity in the column direction too, the next thing to
-  measure;
+  shards. The fix is parity in the column direction too (Phase 0e);
 - rebuild is not faster than with copies (see step 4).
+
+### Measured in Phase 0e: parity in both directions
+
+**Column parity** groups lanes in fours; each column's 4 segments in a group
+get 2 parity segments in the next group, rotated by column. A lost segment
+is rebuilt from 4 contiguous segments instead of whole row shards.
+
+- Column parity (1.5×) brings degraded scans close to 3 copies: −48% with a
+  lane down, against −38% for copies and −79% for row parity.
+- Row + column parity (2.0×) is the best on degradation: point reads −17%,
+  mixed workload −25% (copies: −37%), scans −48%.
+- **The pure diagonal with column parity has failure-transparent point
+  reads:** with one or two lanes down its point-read throughput and p99 do
+  not change, because every read already touches every lane and the extra
+  helper reads spread evenly. Three copies lose 35–40%.
+
+Protection then becomes a per-table choice: column parity (1.5×) by default,
+row + column parity (2.0×) for point-heavy tables, pure diagonal with column
+parity where a failure must not be visible.
 
 ## 6. Why this is "AI agent-first"
 
@@ -245,7 +263,8 @@ failures, on 8 cluster nodes:
 | 0b ✅ | Banded diagonal with tunable `k` | Done: `k` trades light-load latency against heavy-load throughput; diagonal wins on seek-bound lanes (simulated) |
 | 0c ✅ | Drives with internal parallelism (queue depth) | Done: the NVMe win does not hold at queue depth 16+; `k = 4` wins at depth 4; fan-out helps only parallelism-limited lanes |
 | 0d ✅ | Failover: parity per row band, degraded reads, rebuild | Done: half the storage, gentler degradation and balance confirmed; degraded scans collapse; rebuild slower |
-| 0e | Row + column parity | Degraded scans close to 3 copies while keeping storage well below 3× |
+| 0e ✅ | Row + column parity | Done: column parity fixes degraded scans at 1.5×; row+column 2.0× degrades less than 3 copies; pure diagonal + column parity has failure-transparent point reads |
+| 0f | Writes: write-ahead log, memtable, sealing tiles with parity | Write throughput and write amplification per scheme; no lost writes on failover |
 | 1 | On-disk format: tiles, lanes, column segments, compression | Persisted data survives restart, compression ratio close to columnar |
 | 2 | Engine: write-ahead log, memtable flushed into diagonal tiles, parallel reads | Sustained writes plus reads in one process |
 | 3 | SQL subset (`SELECT`, `WHERE`, `GROUP BY`) with a lane-aware planner | Run standard benchmarks (TPC-H subset, YCSB, CH-benCHmark) |

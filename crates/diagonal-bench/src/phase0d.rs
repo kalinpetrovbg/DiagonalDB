@@ -1,5 +1,5 @@
-//! Phase 0d report: reads with dead lanes and rebuild cost, 3 copies against
-//! parity in every row.
+//! Phase 0d and 0e reports: reads with dead lanes and rebuild cost, 3 copies
+//! against parity in every row (0d) and in the column direction too (0e).
 
 use diagonal_core::Shape;
 
@@ -8,13 +8,37 @@ use crate::workload::{generate, Op, Workload};
 use crate::{dur, rate, sim, COST_MODELS};
 
 pub fn run(scale: usize) {
+    report(
+        scale,
+        &[
+            Scheme::Replicated { copies: 3 },
+            Scheme::RowParity { k: 4, p: 2 },
+            Scheme::RowParity { k: 6, p: 2 },
+        ],
+    );
+}
+
+pub fn run_0e(scale: usize) {
+    report(
+        scale,
+        &[
+            Scheme::Replicated { copies: 3 },
+            Scheme::RowParity { k: 4, p: 2 },
+            Scheme::ColParity { k: 4, ks: 4, ps: 2 },
+            Scheme::RowColParity {
+                k: 4,
+                p: 2,
+                ks: 4,
+                ps: 2,
+            },
+            Scheme::ColParity { k: 8, ks: 4, ps: 2 },
+        ],
+    );
+}
+
+fn report(scale: usize, schemes: &[Scheme]) {
     let shape = Shape::new(1 << 20, 16, 8).unwrap();
     let clients = 32;
-    let schemes = [
-        Scheme::Replicated { copies: 3 },
-        Scheme::RowParity { k: 4, p: 2 },
-        Scheme::RowParity { k: 6, p: 2 },
-    ];
     let states: [(&str, &[usize]); 3] = [
         ("healthy", &[]),
         ("1 lane down", &[0]),
@@ -45,7 +69,7 @@ pub fn run(scale: usize) {
             names.join(" | ")
         );
         println!("|---|---|---|---|{}", "---|".repeat(names.len()));
-        for scheme in schemes {
+        for &scheme in schemes {
             scheme.validate(shape).expect("valid scheme");
             for (state, down) in states {
                 let mut dead = vec![false; shape.lanes];
@@ -96,7 +120,7 @@ pub fn run(scale: usize) {
     );
     println!("|---|---|---|---|---|");
     let lane_gb = 1000.0;
-    for scheme in schemes {
+    for &scheme in schemes {
         let (factor, sources) = fault::rebuild_read_factor(scheme, shape);
         let read_time = factor * lane_gb / sources as f64;
         let dedicated = read_time.max(lane_gb);
