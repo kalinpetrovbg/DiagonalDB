@@ -31,6 +31,10 @@ DiagonalDB is an ambitious database engine project written in Rust, exploring an
 
 Row stores keep rows together. Column stores keep columns together. DiagonalDB places every cell along the **diagonals** of a table, so rows and columns are both spread evenly over every core, disk or node. Read the full idea: [docs/diagonal-storage.md](docs/diagonal-storage.md).
 
+**The principle: store diagonally, read by row or by column, and get the whole answer either way.**
+
+![Store diagonally, read by row or by column](docs/img/principle.svg)
+
 ![Which lane each cell goes to in four layouts](docs/img/layouts.svg)
 
 **The Entity Matrix.** Tables, JSON documents, graph edges, embeddings and time series are all stored as cells `(entity, key) → value` of one sparse matrix and placed by the same diagonal rule. That puts an AI agent's facts, documents, relationships, vectors and history in one engine instead of five. See [docs/matrix-model.md](docs/matrix-model.md).

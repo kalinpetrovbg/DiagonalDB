@@ -2,6 +2,44 @@
 
 *Author: Kalin Petrov · First written: 2026-12-09 · Status: research (Phases 0 to 0f done, Phase 1 next)*
 
+## The principle
+
+> **Store diagonally. Read by row or by column. Get the whole answer either way.**
+
+![Store diagonally, read by row or by column](img/principle.svg)
+
+The diagonal is how data is **stored**, never how it is **asked for**.
+Users and agents see two plain calls:
+
+| Call | Returns | Works like |
+|---|---|---|
+| `row(entity)` | everything about one entity: its table fields, JSON documents, graph edges, vector and history, assembled into one answer | a row store (PostgreSQL) |
+| `column(key or shape)` | one field or one shape across all entities, every lane reading its part in parallel | a column store (ClickHouse) |
+| `get(entity, key)` | the one cell where that row and that column cross | a key-value store |
+
+Row stores are fast only for the first call; column stores only for the
+second. That is why companies keep their data twice, in an OLTP and an
+OLAP database, plus a document store, a graph database and a vector index,
+joined by pipelines. The diagonal is the layout that serves **both
+directions from one copy**, evenly, because every row and every column
+crosses every lane.
+
+The five shapes of an entity rotate down the diagonal: entity `r` keeps
+shape `s` on lane `(r + s) mod 5`, so the table part of every entity lies on
+the main diagonal, its JSON one lane to the right, its graph two. Two
+consequences:
+
+- **Combining shapes is arithmetic.** The JSON of an entity is always at a
+  fixed offset from its table row, so a cross-model join is an address
+  computation, not a key lookup in another system.
+- **No shape owns a lane.** A burst of graph traversals or of document
+  reads is spread over every lane, instead of overloading the one system
+  that holds that shape today.
+
+The idea came from two sketches by the author: the shapes `S`, `JSON`,
+`GR`, `K-V` written in rows, each row shifted one step, so the structured
+part falls on the diagonal. See [matrix-model.md](matrix-model.md#the-model-rotation).
+
 ## 1. The question
 
 Every database decides where each cell of a table physically lives.
