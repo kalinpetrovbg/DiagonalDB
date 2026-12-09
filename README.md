@@ -25,19 +25,25 @@
 
 </div>
 
-## Our Vision
+## Built for AI agents
 
-Rethinking the foundations of data storage for a world driven by artificial intelligence, autonomous agents, and intelligent computing.
+DiagonalDB is an embedded Rust database for AI agents that work with shared memory and task state. Agents are the intended clients for virtually all routine reads and writes. People configure the integration and oversee its use.
 
-DiagonalDB is an ambitious database engine project written in Rust, exploring an entirely new approach to data architecture beyond traditional rows and columns.
+Agents connect through the `diagonaldb-mcp` server over stdio. The `row` tool reads an entity's fields, documents, outgoing relationships, embeddings, and history. Agents can look up incoming relationships with `in_edges`, find similar embeddings with `nearest`, and apply a batch of changes in one transaction with `write`. Row reads and scans each see a consistent snapshot.
 
-**A new database paradigm for a new era of computing.**
+## The Entity Matrix
 
-Row stores keep rows together. Column stores keep columns together. DiagonalDB places every cell along the **diagonals** of a table, so rows and columns are both spread evenly over every core, disk or node. Read the full idea: [docs/diagonal-storage.md](docs/diagonal-storage.md).
+Structured fields, JSON documents, graph edges, embeddings, and time series share one sparse matrix of cells addressed by `(entity, key)`. This lets an agent read different kinds of data about the same entity from one store. See [the Entity Matrix design](docs/matrix-model.md).
+
+Each store chooses a placement. In the pure diagonal layout, a cell goes to lane `(row_id + column_id) % lanes`. The engine also supports placement by row, a banded diagonal, and rotation by data shape. See [the storage design](docs/diagonal-storage.md).
 
 ![Which lane each cell goes to in four layouts](docs/img/layouts.svg)
 
-**The Entity Matrix.** Tables, JSON documents, graph edges, embeddings and time series are all stored as cells `(entity, key) → value` of one sparse matrix and placed by the same diagonal rule. That puts an AI agent's facts, documents, relationships, vectors and history in one engine instead of five. See [docs/matrix-model.md](docs/matrix-model.md).
+## Research direction
+
+An agent preparing a quote may need a customer's credit limit, a product's stock level, and a carrier's delivery estimate. We want to test whether the engine can place cells that agents routinely read together on a common diagonal. When those cells fit on one lane, the engine can gather the inputs with a single lane request.
+
+We also want to test recording the versions of those inputs with a proposed action. When the agent submits the draft, a conditional write would check those versions as part of the commit and report any changed inputs so the agent can refresh its decision.
 
 ## Development Status
 
@@ -55,8 +61,10 @@ Row stores keep rows together. Column stores keep columns together. DiagonalDB p
 - **Phase 1c (done):** the same workload on PostgreSQL 17 + JSONB + pgvector. DiagonalDB is 16–21× faster on aggregates, 5.7× on exact vector search, 1.7× on whole-entity reads and 14× on single fields (against Postgres server side, without the network round trip), loads 3.4× faster and uses 9.6× less disk, with no schema. Results: [docs/phase1c-postgres.md](docs/phase1c-postgres.md).
 - **Phase 1d (done):** a store shared by threads: a lock per lane, an executor thread per lane, group commit and three durability modes. On one hot entity DiagonalDB commits 1.1–1.3M writes/s and loses nothing to the skew; PostgreSQL drops about 5×, to 15–18k/s, once writers share a row (JSONB document) or a field (one row per field). Column scans got 2.6–3.8× faster. All four criteria of the stop rule are now met. Results: [docs/phase1d-concurrency.md](docs/phase1d-concurrency.md).
 - **Phase 1e (done):** versioned cells and snapshot reads, seals that do not stop writers, direct JSON output. With readers on a hot entity, writers keep about 70% of their rate (13% in 1d), 19× PostgreSQL's writes and 3.3× its reads; whole-entity reads reach 46k/s, 9.7× PostgreSQL. None of these gains depends on the diagonal placement: on one machine it has the slowest row reads and no faster scans. Results: [docs/phase1e-mvcc.md](docs/phase1e-mvcc.md).
-- **Phase 1f (done):** does the diagonal earn its place? A pre-registered simulation of independent lanes, with request costs measured in the engine, seven placements and a kill criterion. With shard-per-core lanes and skewed access, the diagonal reaches 2.03× placement by row and passes. The gain comes from spreading a hot entity: hashing by cell gets 96% of it. With lane requests above about 2 µs, or in a cluster, banded k=4 or placement by row is better, and the diagonal falls to 0.53×. Placement stays a per-store choice; the project stands on the cell model. Results: [docs/phase1f-placement.md](docs/phase1f-placement.md).
-- **Phase 1g (next):** shard-per-core lanes in the real engine, to check whether the simulated gain of the diagonal is real.
+- **Phase 1f (done):** compared seven placements in a simulation calibrated with engine measurements. On the skewed workload with one simulated lane per core, the pure diagonal sustained 2.03× the throughput of row placement at the same row-read p99 target. Cell hashing reached 96% of the diagonal's throughput. In the simulated cluster, the diagonal reached 0.53× the throughput of row placement. Row placement, the banded diagonal, and the 2D grid had similar throughput there. See [the Phase 1f placement experiment](docs/phase1f-placement.md).
+- **Phase 1g (next):** measure lane ownership by pinned threads in the running engine and check whether it reproduces the simulated gain.
+
+## Try it with Claude Code
 
 ```powershell
 docker build -t diagonaldb-mcp .
