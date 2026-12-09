@@ -1,6 +1,6 @@
 # Diagonal storage: the idea behind DiagonalDB
 
-*Author: Kalin Petrov · First written: 2026-12-09 · Status: research (Phases 0 to 0e done, Phase 0f next)*
+*Author: Kalin Petrov · First written: 2026-12-09 · Status: research (Phases 0 to 0f done, Phase 1 next)*
 
 ## 1. The question
 
@@ -197,6 +197,10 @@ engine therefore splits data into two tiers, as LSM trees do:
   with parity in one batch, so the parity is computed once per tile instead
   of once per write. Sealed tiles never change in place.
 
+*Phase 0f ([phase0f-results.md](phase0f-results.md)):* because parity is
+computed once per sealed tile, write latency is one Raft commit for every
+scheme. Half-size sealed data lets column parity sustain 33% more ingest
+than 3 copies, and 68% more once compaction rewrites tiles three times.
 ### What this adds to the choice of `k`
 
 With `k = 1` (the sharded column store) a row lives on one lane, so the only
@@ -264,7 +268,8 @@ parity where a failure must not be visible.
 | 0c ✅ | Drives with internal parallelism (queue depth) | Done: the NVMe win does not hold at queue depth 16+; `k = 4` wins at depth 4; fan-out helps only parallelism-limited lanes |
 | 0d ✅ | Failover: parity per row band, degraded reads, rebuild | Done: half the storage, gentler degradation and balance confirmed; degraded scans collapse; rebuild slower |
 | 0e ✅ | Row + column parity | Done: column parity fixes degraded scans at 1.5×; row+column 2.0× degrades less than 3 copies; pure diagonal + column parity has failure-transparent point reads |
-| 0f | Writes: write-ahead log, memtable, sealing tiles with parity | Write throughput and write amplification per scheme; no lost writes on failover |
+| 0f ✅ | Writes: write-ahead log, memtable, sealing tiles with parity | Done (analytic): same latency for all schemes; column parity ingests 33–68% more than 3 copies |
+| 1 | Storage engine crate: on-disk tiles, WAL, memtable, sealing, reads | A single-node engine that persists, recovers and serves row reads and column scans |
 | 1 | On-disk format: tiles, lanes, column segments, compression | Persisted data survives restart, compression ratio close to columnar |
 | 2 | Engine: write-ahead log, memtable flushed into diagonal tiles, parallel reads | Sustained writes plus reads in one process |
 | 3 | SQL subset (`SELECT`, `WHERE`, `GROUP BY`) with a lane-aware planner | Run standard benchmarks (TPC-H subset, YCSB, CH-benCHmark) |
