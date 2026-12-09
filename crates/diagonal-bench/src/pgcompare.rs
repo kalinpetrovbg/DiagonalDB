@@ -105,7 +105,7 @@ fn diagonal(data: &[Customer], picks: &[String], query: &[f32], threads: usize) 
     // Read right after loading, in the same process, as a live server would.
     let db = db;
     // The same output as Postgres gives: the whole entity as JSON text.
-    let read = |name: &str| db.row(name).expect("entity").to_json().to_string().len();
+    let read = |name: &str| db.row_json(name).expect("entity").len();
     for p in picks.iter().take(2_000) {
         read(p);
     }

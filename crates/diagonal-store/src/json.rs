@@ -303,7 +303,7 @@ impl Parser<'_> {
     }
 }
 
-fn write_json_str(f: &mut fmt::Formatter<'_>, s: &str) -> fmt::Result {
+fn write_json_str(f: &mut impl fmt::Write, s: &str) -> fmt::Result {
     f.write_char('"')?;
     for c in s.chars() {
         match c {
@@ -325,9 +325,7 @@ impl fmt::Display for Json {
             Json::Null => f.write_str("null"),
             Json::Bool(b) => write!(f, "{b}"),
             Json::Int(i) => write!(f, "{i}"),
-            Json::Float(x) if !x.is_finite() => f.write_str("null"),
-            Json::Float(x) if x.fract() == 0.0 && x.abs() < 1e15 => write!(f, "{x:.1}"),
-            Json::Float(x) => write!(f, "{x}"),
+            Json::Float(x) => write_float(f, *x),
             Json::Str(s) => write_json_str(f, s),
             Json::Array(items) => {
                 f.write_char('[')?;
@@ -354,6 +352,134 @@ impl fmt::Display for Json {
     }
 }
 
+fn write_float(f: &mut impl fmt::Write, x: f64) -> fmt::Result {
+    if !x.is_finite() {
+        f.write_str("null")
+    } else if x.fract() == 0.0 && x.abs() < 1e15 {
+        write!(f, "{x:.1}")
+    } else {
+        write!(f, "{x}")
+    }
+}
+
+/// A vector component as JSON prints it: through its shortest decimal
+/// text, so 0.2f32 prints as 0.2.
+fn widen(x: f32) -> f64 {
+    x.to_string().parse().unwrap_or(f64::from(x))
+}
+
+/// Appends `s` as a JSON string.
+pub fn write_str(out: &mut String, s: &str) {
+    let _ = write_json_str(out, s);
+}
+
+/// Appends a value as JSON, exactly as `Json::from(value)` prints.
+pub fn write_value(out: &mut String, v: &Value) {
+    match v {
+        Value::Null => out.push_str("null"),
+        Value::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
+        Value::Int(i) => {
+            let _ = write!(out, "{i}");
+        }
+        Value::Float(x) => {
+            let _ = write_float(out, *x);
+        }
+        Value::Str(s) => write_str(out, s),
+        Value::EmptyObject => out.push_str("{}"),
+        Value::EmptyArray => out.push_str("[]"),
+        Value::Vector(xs) => {
+            out.push('[');
+            for (i, x) in xs.iter().enumerate() {
+                if i > 0 {
+                    out.push(',');
+                }
+                let _ = write_float(out, widen(*x));
+            }
+            out.push(']');
+        }
+    }
+}
+
+struct Open {
+    array: bool,
+    first: bool,
+    next: usize,
+}
+
+fn entry(out: &mut String, o: &mut Open, seg: &Seg) {
+    match seg {
+        Seg::Key(k) => {
+            if !o.first {
+                out.push(',');
+            }
+            write_str(out, k);
+            out.push(':');
+        }
+        Seg::Index(i) => {
+            // Missing elements read as null, as `unflatten` fills them.
+            while o.next < *i {
+                if !o.first {
+                    out.push(',');
+                }
+                out.push_str("null");
+                o.first = false;
+                o.next += 1;
+            }
+            if !o.first {
+                out.push(',');
+            }
+            o.next = i + 1;
+        }
+    }
+    o.first = false;
+}
+
+/// Appends the object that `unflatten` would build from `leaves`, without
+/// building it: containers are opened and closed as the sorted paths
+/// enter and leave them. Sorts `leaves` by path.
+pub fn write_tree(out: &mut String, leaves: &mut [(&[Seg], &Value)]) {
+    leaves.sort_unstable_by(|a, b| a.0.cmp(b.0));
+    out.push('{');
+    let mut stack = vec![Open {
+        array: false,
+        first: true,
+        next: 0,
+    }];
+    let mut open: Vec<&Seg> = Vec::new();
+    for (segs, v) in leaves.iter() {
+        let Some((last, parent)) = segs.split_last() else {
+            continue;
+        };
+        let common = open
+            .iter()
+            .zip(parent)
+            .take_while(|(a, b)| **a == *b)
+            .count();
+        while open.len() > common {
+            open.pop();
+            let o = stack.pop().expect("an open container");
+            out.push(if o.array { ']' } else { '}' });
+        }
+        for (i, seg) in parent.iter().enumerate().skip(common) {
+            entry(out, stack.last_mut().expect("the root"), seg);
+            let child = parent.get(i + 1).unwrap_or(last);
+            let array = matches!(child, Seg::Index(_));
+            out.push(if array { '[' } else { '{' });
+            stack.push(Open {
+                array,
+                first: true,
+                next: 0,
+            });
+            open.push(seg);
+        }
+        entry(out, stack.last_mut().expect("the root"), last);
+        write_value(out, v);
+    }
+    while let Some(o) = stack.pop() {
+        out.push(if o.array { ']' } else { '}' });
+    }
+}
+
 impl From<Value> for Json {
     fn from(v: Value) -> Self {
         match v {
@@ -364,20 +490,14 @@ impl From<Value> for Json {
             Value::Str(s) => Json::Str(s),
             Value::EmptyObject => Json::Object(BTreeMap::new()),
             Value::EmptyArray => Json::Array(Vec::new()),
-            Value::Vector(v) => {
-                // Through the shortest decimal text, so 0.2f32 prints as 0.2.
-                Json::Array(
-                    v.into_iter()
-                        .map(|x| Json::Float(x.to_string().parse().unwrap_or(f64::from(x))))
-                        .collect(),
-                )
-            }
+            Value::Vector(v) => Json::Array(v.into_iter().map(|x| Json::Float(widen(x))).collect()),
         }
     }
 }
 
-/// One step of a field path: an object key or an array index.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// One step of a field path: an object key or an array index. Paths sort
+/// as their documents print: keys by text, indexes by number.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Seg {
     Key(String),
     Index(usize),
@@ -553,6 +673,34 @@ mod tests {
         assert_eq!(j.get("é"), Some(&Json::Str("é😀".into())));
         let again = Json::parse(&j.to_string()).unwrap();
         assert_eq!(again, j);
+    }
+
+    #[test]
+    fn writes_trees_as_unflatten_prints_them() {
+        let leaves = [
+            ("tags[10]", Value::Int(10)),
+            ("tags[2]", Value::Str("two".into())),
+            ("a.b\\.c", Value::Float(1.0)),
+            ("a.z[0].x", Value::Bool(true)),
+            ("a.z[0].y", Value::EmptyArray),
+            ("a.z[3]", Value::Null),
+            ("e", Value::EmptyObject),
+            ("v", Value::Vector(vec![0.2, -1.5])),
+            ("s", Value::Str("q\"\n".into())),
+        ];
+        let parsed: Vec<(Vec<Seg>, Value)> = leaves
+            .iter()
+            .map(|(p, v)| (parse_path(p).unwrap(), v.clone()))
+            .collect();
+        let expected = unflatten(parsed.iter().cloned()).to_string();
+        let mut refs: Vec<(&[Seg], &Value)> =
+            parsed.iter().map(|(s, v)| (s.as_slice(), v)).collect();
+        let mut out = String::new();
+        write_tree(&mut out, &mut refs);
+        assert_eq!(out, expected);
+        let mut empty = String::new();
+        write_tree(&mut empty, &mut []);
+        assert_eq!(empty, "{}");
     }
 
     #[test]

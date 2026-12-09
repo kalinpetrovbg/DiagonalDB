@@ -42,6 +42,7 @@ mod error;
 mod executor;
 pub mod json;
 mod lane;
+mod snapshot;
 mod store;
 mod tile;
 mod value;

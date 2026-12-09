@@ -199,8 +199,8 @@ fn diagonal(data: &[Customer], placement: Placement, plan: &Plan) -> Vec<f64> {
             let stop = Instant::now() + Duration::from_secs_f64(plan.secs);
             let mut n = 0u64;
             while Instant::now() < stop {
-                let view = db.row("customer/0").expect("hot customer");
-                assert!(!view.to_json().to_string().is_empty());
+                let json = db.row_json("customer/0").expect("hot customer");
+                assert!(!json.is_empty());
                 n += 1;
             }
             n

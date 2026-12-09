@@ -4,6 +4,11 @@
 //! On open, records are read up to the first incomplete or damaged one (a
 //! write torn by a crash) and the file is cut there.
 //!
+//! The log is a sequence of files `wal-NNNNNNNNNN.log`. A seal switches new
+//! records to a fresh file and deletes the older ones once its tiles are in
+//! the manifest; until then they are replayed on open, oldest first.
+//! (`wal.log`, the single file of earlier versions, counts as number 0.)
+//!
 //! Writers append records to an in-memory buffer under a short lock. What
 //! happens next depends on the [`Durability`]: one committer at a time
 //! writes out everything buffered so far (its own record and those of the
@@ -11,9 +16,9 @@
 //! group commit: under concurrency one `write` and one `fsync` serve many
 //! transactions.
 
-use std::fs::{File, OpenOptions};
+use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
 
 use crate::codec::crc32;
@@ -49,10 +54,15 @@ struct State {
     /// A committer is writing the buffer out right now.
     flushing: bool,
     failed: bool,
+    /// Records appended since open; the number of the last one.
+    records: u64,
 }
 
 pub struct Wal {
+    dir: PathBuf,
     durability: Durability,
+    /// Number of the file records go to, and the older files still kept.
+    files: Mutex<(u64, Vec<PathBuf>)>,
     state: Mutex<State>,
     flushed: Condvar,
     file: Mutex<File>,
@@ -63,36 +73,45 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl Wal {
-    pub fn open(path: &Path, durability: Durability) -> Result<(Wal, Vec<Vec<u8>>)> {
-        let mut file = OpenOptions::new()
-            .read(true)
-            .write(true)
-            .create(true)
-            .truncate(false)
-            .open(path)?;
-        let mut data = Vec::new();
-        file.read_to_end(&mut data)?;
-        let mut records = Vec::new();
-        let mut pos = 0usize;
-        while data.len() - pos >= 8 {
-            let len = u32::from_le_bytes(data[pos..pos + 4].try_into().expect("4 bytes")) as usize;
-            let crc = u32::from_le_bytes(data[pos + 4..pos + 8].try_into().expect("4 bytes"));
-            let end = pos + 8 + len;
-            if end > data.len() || crc32(&data[pos + 8..end]) != crc {
-                break;
+    pub fn open(dir: &Path, durability: Durability) -> Result<(Wal, Vec<Vec<u8>>)> {
+        let mut found: Vec<(u64, PathBuf)> = Vec::new();
+        for entry in fs::read_dir(dir)? {
+            let entry = entry?;
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let n = if name == "wal.log" {
+                Some(0)
+            } else {
+                name.strip_prefix("wal-")
+                    .and_then(|r| r.strip_suffix(".log"))
+                    .and_then(|n| n.parse().ok())
+            };
+            if let Some(n) = n {
+                found.push((n, entry.path()));
             }
-            records.push(data[pos + 8..end].to_vec());
-            pos = end;
         }
-        if pos < data.len() {
-            file.set_len(pos as u64)?;
-            file.sync_all()?;
+        found.sort();
+        let mut records = Vec::new();
+        let mut older = Vec::new();
+        for (_, path) in &found {
+            read_records(path, &mut records)?;
+            older.push(path.clone());
         }
-        file.seek(SeekFrom::Start(pos as u64))?;
-        let pos = pos as u64;
+        // Records go on into the newest file, or into a first one.
+        let (current, path) = match found.pop() {
+            Some((n, path)) if n > 0 => {
+                older.pop();
+                (n, path)
+            }
+            Some((n, _)) => (n + 1, log_path(dir, n + 1)),
+            None => (1, log_path(dir, 1)),
+        };
+        let mut file = open_log(&path)?;
+        let pos = file.seek(SeekFrom::End(0))?;
         Ok((
             Wal {
+                dir: dir.to_path_buf(),
                 durability,
+                files: Mutex::new((current, older)),
                 state: Mutex::new(State {
                     buf: Vec::new(),
                     appended: pos,
@@ -100,6 +119,7 @@ impl Wal {
                     synced: pos,
                     flushing: false,
                     failed: false,
+                    records: 0,
                 }),
                 flushed: Condvar::new(),
                 file: Mutex::new(file),
@@ -108,9 +128,52 @@ impl Wal {
         ))
     }
 
+    /// Sends new records to a fresh file. Writes out what is buffered
+    /// first. Returns every older file; delete them with [`Wal::remove`]
+    /// once what they hold is sealed. The caller makes sure no one appends
+    /// or flushes meanwhile.
+    pub fn rotate(&self) -> Result<Vec<PathBuf>> {
+        let mut st = lock(&self.state);
+        let mut f = lock(&self.file);
+        let mut files = lock(&self.files);
+        let res = (|| -> std::io::Result<File> {
+            f.write_all(&st.buf)?;
+            if self.durability != Durability::Buffer {
+                f.sync_data()?;
+            }
+            open_log(&log_path(&self.dir, files.0 + 1))
+        })();
+        let new = match res {
+            Ok(new) => new,
+            Err(e) => {
+                st.failed = true;
+                return Err(e.into());
+            }
+        };
+        *f = new;
+        let old = log_path(&self.dir, files.0);
+        files.0 += 1;
+        files.1.push(old);
+        st.buf.clear();
+        st.appended = 0;
+        st.written = 0;
+        st.synced = 0;
+        Ok(files.1.clone())
+    }
+
+    /// Deletes older files whose records are sealed.
+    pub fn remove(&self, paths: &[PathBuf]) {
+        let mut files = lock(&self.files);
+        for p in paths {
+            let _ = fs::remove_file(p);
+        }
+        files.1.retain(|f| !paths.contains(f));
+    }
+
     /// Adds a record to the buffer and returns its end position, to pass
-    /// to [`Wal::commit`]. Records keep the order of their `append` calls.
-    pub fn append(&self, payload: &[u8]) -> Result<u64> {
+    /// to [`Wal::commit`], and its number: 1, 2, 3, … since open, in the
+    /// order of the `append` calls.
+    pub fn append(&self, payload: &[u8]) -> Result<(u64, u64)> {
         let len = u32::try_from(payload.len()).expect("transaction larger than 4 GiB");
         let mut st = lock(&self.state);
         if st.failed {
@@ -120,7 +183,8 @@ impl Wal {
         st.buf.extend_from_slice(&crc32(payload).to_le_bytes());
         st.buf.extend_from_slice(payload);
         st.appended += 8 + payload.len() as u64;
-        Ok(st.appended)
+        st.records += 1;
+        Ok((st.appended, st.records))
     }
 
     /// Makes the log up to `end` as safe as the durability asks.
@@ -194,29 +258,44 @@ impl Wal {
         }
     }
 
-    /// Empties the log once everything in it is sealed. The caller makes
-    /// sure no one appends or flushes meanwhile.
-    pub fn reset(&self) -> Result<()> {
-        let mut st = lock(&self.state);
-        let mut f = lock(&self.file);
-        let res = (|| -> std::io::Result<()> {
-            f.set_len(0)?;
-            f.seek(SeekFrom::Start(0))?;
-            f.sync_all()
-        })();
-        if let Err(e) = res {
-            st.failed = true;
-            return Err(e.into());
-        }
-        st.buf.clear();
-        st.appended = 0;
-        st.written = 0;
-        st.synced = 0;
-        Ok(())
-    }
-
-    /// Bytes of log, including records not written out yet.
+    /// Bytes of log in the current file, including records not written out yet.
     pub fn len(&self) -> u64 {
         lock(&self.state).appended
     }
+}
+
+fn log_path(dir: &Path, n: u64) -> PathBuf {
+    dir.join(format!("wal-{n:010}.log"))
+}
+
+fn open_log(path: &Path) -> std::io::Result<File> {
+    OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(path)
+}
+
+/// Appends the intact records of one file to `out` and cuts off a torn tail.
+fn read_records(path: &Path, out: &mut Vec<Vec<u8>>) -> Result<()> {
+    let mut file = open_log(path)?;
+    let mut data = Vec::new();
+    file.read_to_end(&mut data)?;
+    let mut pos = 0usize;
+    while data.len() - pos >= 8 {
+        let len = u32::from_le_bytes(data[pos..pos + 4].try_into().expect("4 bytes")) as usize;
+        let crc = u32::from_le_bytes(data[pos + 4..pos + 8].try_into().expect("4 bytes"));
+        let end = pos + 8 + len;
+        if end > data.len() || crc32(&data[pos + 8..end]) != crc {
+            break;
+        }
+        out.push(data[pos + 8..end].to_vec());
+        pos = end;
+    }
+    if pos < data.len() {
+        file.set_len(pos as u64)?;
+        file.sync_all()?;
+    }
+    Ok(())
 }
