@@ -29,9 +29,16 @@ DiagonalDB is an ambitious database engine project written in Rust, exploring an
 
 **A new database paradigm for a new era of computing.**
 
+Row stores keep rows together. Column stores keep columns together. DiagonalDB places every cell along the **diagonals** of a table, so rows and columns are both spread evenly over every core, disk or node. Read the full idea: [docs/diagonal-storage.md](docs/diagonal-storage.md).
+
 ## Development Status
 
 🚧 Currently in research and early development.
+
+- **Phase 0 (done):** prototype of the diagonal layout (cell `(r, c)` on lane `(r + c) % lanes`) against row and columnar layouts, with a lane simulator and a real thread-per-lane executor. Results and verdict: [docs/phase0-results.md](docs/phase0-results.md).
+- **Phase 0b (done):** the banded diagonal, a tunable fan-out `k` from the sharded column store (`k = 1`) to the pure diagonal. `k` trades light-load latency against heavy-load throughput with scans unchanged. Results: [docs/phase0b-results.md](docs/phase0b-results.md).
+- **Phase 0c (done):** drives that serve many reads at once. On modern NVMe the column store (`k = 1`) wins; fan-out pays off only on lanes with little parallelism of their own, where a middle band (`k = 4`) can beat both ends. Results: [docs/phase0c-results.md](docs/phase0c-results.md).
+- **Phase 0d (next):** failover with erasure coding per row band.
 
 ## License
 

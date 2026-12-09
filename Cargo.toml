@@ -1,0 +1,14 @@
+[workspace]
+resolver = "2"
+members = ["crates/diagonal-core", "crates/diagonal-bench"]
+
+[workspace.package]
+version = "0.0.1"
+edition = "2021"
+license-file = "LICENSE"
+authors = ["Kalin Petrov"]
+
+[profile.release]
+codegen-units = 1
+lto = "thin"
+debug = false
