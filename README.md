@@ -46,8 +46,8 @@ Row stores keep rows together. Column stores keep columns together. DiagonalDB p
 - **Phase 0e (done):** parity in the column direction too. Column parity (1.5× storage) fixes degraded scans; row + column parity (2.0×) degrades less than 3 copies; the pure diagonal with column parity keeps point reads unchanged when lanes die. Results: [docs/phase0e-results.md](docs/phase0e-results.md).
 - **Phase 0f (done):** the write path: Raft-replicated WAL, memtable, tiles sealed with parity in one batch. Same write latency for every scheme; column parity sustains 33–68% more ingest than 3 copies (analytic). Results: [docs/phase0f-results.md](docs/phase0f-results.md).
 - **Phase 0g (done):** graphs as an entity × entity matrix. In memory the diagonal is the best layout for power-law graphs: 2.6× the throughput of storing edges by source on popular vertices, 5–18× lower p99, and the most even storage. Results: [docs/matrix-model.md](docs/matrix-model.md#5-first-evidence-power-law-graphs-phase-0g).
-- **Phase 0h (next):** documents with a fluid schema in the Entity Matrix.
-- **Phase 1:** the storage engine itself, with the Entity Matrix as its data model.
+- **Phase 1a (done):** the storage engine `diagonal-store`: fields, JSON documents and graph edges in one store, with a write-ahead log, sealed diagonal tiles, compaction and crash recovery. 500k cells/s ingest, 6 bytes per cell, ~10 µs to read a whole entity. Results: [docs/phase1-engine.md](docs/phase1-engine.md).
+- **Phase 1b (next):** one executor per lane, key-value keys and the model rotation ([docs/matrix-model.md](docs/matrix-model.md#the-model-rotation)), an MCP server for agents.
 
 ## License
 

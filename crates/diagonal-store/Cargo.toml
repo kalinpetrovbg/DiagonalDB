@@ -1,0 +1,9 @@
+[package]
+name = "diagonal-store"
+description = "DiagonalDB storage engine: the Entity Matrix (tables, JSON documents and graph edges as one sparse matrix) placed on diagonal lanes, with a write-ahead log, sealed tiles and recovery."
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+authors.workspace = true
+
+[dependencies]

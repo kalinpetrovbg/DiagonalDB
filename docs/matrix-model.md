@@ -72,6 +72,41 @@ This sits **between relational and non-relational**:
 - frequent keys behave like real columns (dense, compressed segments);
   rare keys stay sparse inside the same lanes ("fluid schema").
 
+![The Entity Matrix: documents on the diagonal, relationships off it](img/entity-matrix.svg)
+
+When rows and columns are both entities, the picture is simple: the cell
+`(e, e)` on the diagonal is the entity itself (its fields, documents and
+embedding: its JSON), and every cell `(a, b)` off the diagonal is a
+relationship `a → b`. A row read returns an entity and everything it points
+to; a column read returns everything that points to it.
+
+### The model rotation
+
+The project's author sketched the same idea from the other side: put the
+four data models in a row, `S` (structured, relational), `JSON`, `GR`
+(graph) and `K-V` (key-value), and shift that row one step for every
+entity, so that `S` falls on the diagonal:
+
+![Polyglot persistence against the model-rotated diagonal](img/model-rotation.svg)
+
+This names exactly what is wrong with today's stack. **Polyglot persistence
+(PostgreSQL + MongoDB + Neo4j + Redis) is the column-per-lane layout of
+Phase 0, applied to data models**: each model lives on its own system, so a
+burst of one kind of work (graph traversals after a product launch,
+key-value lookups from many agents) lands on one system while the others
+idle. Phase 0 measured that layout at 8× lane imbalance on a hot column.
+Rotating the models down the diagonal is the fix Phase 0 proved for tables:
+every lane holds every model, every entity's parts are spread over several
+lanes, and a burst of any one model uses all lanes.
+
+Formally, with `M` models and `N` lanes, the part of entity `r` in model `m`
+goes to lane group `(r + m) mod M`; inside the group, the key decides the
+lane. The engine (Phase 1a) already mixes all key kinds in every lane,
+because column ids of every kind go through the same diagonal rule. Phase 1b
+adds key-value keys as a fourth kind and makes the rotation exact, so every
+model's load is spread by construction rather than by the luck of id
+assignment.
+
 ## 3. Why the diagonal fits this model unusually well
 
 Every shape above is read in **two directions**:
@@ -248,12 +283,15 @@ entities at the same cost. That combination is DiagonalDB's claim.
 
 ## 9. Next steps
 
-1. **Phase 0h:** documents with a fluid schema: dense and sparse keys in the
-   same lanes, promotion of frequent JSON paths to dense columns, and
-   projection of wide rows.
-2. **Phase 1:** the storage engine with the Entity Matrix as its data model
-   from the start: typed keys, dense and sparse column segments, row index,
-   diagonal tiles, WAL, sealing with column parity.
+1. **Phase 1a (done):** the storage engine with the Entity Matrix as its
+   data model: fields, JSON documents and edges in one store, WAL, sealed
+   diagonal tiles, compaction, recovery. See [phase1-engine.md](phase1-engine.md).
+2. **Phase 1b:** one executor thread per lane, key-value keys and the exact
+   model rotation, and an MCP server so an agent can use the store.
+3. **Phase 1c:** the same agent-memory workload on PostgreSQL, the decisive
+   comparison.
+4. **Later:** documents with a fluid schema (frequent JSON paths promoted to
+   dense columns), vectors, column parity on real disks.
 
 ## Reproduce
 

@@ -321,7 +321,9 @@ parity where a failure must not be visible.
 | 0e ✅ | Row + column parity | Done: column parity fixes degraded scans at 1.5×; row+column 2.0× degrades less than 3 copies; pure diagonal + column parity has failure-transparent point reads |
 | 0f ✅ | Writes: write-ahead log, memtable, sealing tiles with parity | Done (analytic): same latency for all schemes; column parity ingests 33–68% more than 3 copies |
 | 0g ✅ | Graphs as an entity × entity matrix ([matrix-model.md](matrix-model.md)) | Done: in memory the diagonal gives 2.6× the throughput of by-source storage on popular vertices and the most even storage; the 2D grid wins across a cluster |
-| 0h | Documents with a fluid schema: dense and sparse keys, promotion of frequent JSON paths | Row and column reads of documents at column-store cost |
+| 1a ✅ | Storage engine for the Entity Matrix ([phase1-engine.md](phase1-engine.md)): fields, documents and edges in one store; WAL, tiles, compaction, recovery | Done: 500k cells/s ingest, 6 bytes per cell on disk, ~10 µs whole-entity reads; the diagonal's row reads are 22% behind by-row in one process |
+| 1b | One executor per lane, key-value keys, exact model rotation, MCP server | An agent uses the store as its memory; lanes become real units of parallelism |
+| 1c | Same agent-memory workload on PostgreSQL | Clearly better on at least two of: speed, hot entities, analytics, simplicity of cross-model queries |
 | 1 | On-disk format for the Entity Matrix: tiles, lanes, dense and sparse column segments, row index, compression | Persisted data survives restart, compression ratio close to columnar |
 | 2 | Engine: write-ahead log, memtable flushed into diagonal tiles, parallel reads | Sustained writes plus reads in one process |
 | 3 | SQL subset (`SELECT`, `WHERE`, `GROUP BY`) with a lane-aware planner | Run standard benchmarks (TPC-H subset, YCSB, CH-benCHmark) |
