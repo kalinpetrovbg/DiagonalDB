@@ -9,6 +9,7 @@
 //! cargo run --release -p diagonal-bench -- qd      # NVMe lanes with queue depth
 //! cargo run --release -p diagonal-bench -- failover # reads and rebuild with dead lanes
 //! cargo run --release -p diagonal-bench -- parity2  # row, column and row+column parity
+//! cargo run --release -p diagonal-bench -- writes   # ingest cost of each redundancy scheme
 //! cargo run --release -p diagonal-bench -- --quick # smaller runs
 //! ```
 //!
@@ -19,6 +20,7 @@ mod phase0d;
 mod real;
 mod sim;
 mod workload;
+mod writes;
 
 use std::sync::Arc;
 
@@ -339,6 +341,65 @@ fn run_queue_depth(scale: usize) {
     }
 }
 
+/// Phase 0f: what each redundancy scheme costs on the write path.
+fn run_writes() {
+    use fault::Scheme;
+    let cluster = writes::Cluster {
+        lanes: 8,
+        disk_gb_s: 1.0,
+        net_gb_s: 1.25,
+        wal_copies: 3,
+    };
+    let schemes = [
+        Scheme::Replicated { copies: 3 },
+        Scheme::ColParity { k: 4, ks: 4, ps: 2 },
+        Scheme::RowColParity {
+            k: 4,
+            p: 2,
+            ks: 4,
+            ps: 2,
+        },
+    ];
+    println!("## Write path: ingest cost per redundancy scheme\n");
+    println!(
+        "{} lanes, {} GB/s disk and {} GB/s network per lane, WAL replicated {}× with Raft. \
+         Each cell: disk bytes per user byte · network bytes per user byte · sustained ingest (bottleneck).\n",
+        cluster.lanes, cluster.disk_gb_s, cluster.net_gb_s, cluster.wal_copies
+    );
+    let rewrites = [0, 1, 3];
+    println!(
+        "| scheme | storage | {} |",
+        rewrites
+            .iter()
+            .map(|c| format!("sealed once, {c} compaction rewrites"))
+            .collect::<Vec<_>>()
+            .join(" | ")
+    );
+    println!("|---|---|{}", "---|".repeat(rewrites.len()));
+    for scheme in schemes {
+        let cells: Vec<String> = rewrites
+            .iter()
+            .map(|&c| {
+                let w = writes::write_cost(scheme, cluster, c);
+                format!(
+                    "{:.2} · {:.2} · {:.2} GB/s ({})",
+                    w.disk_per_byte,
+                    w.net_per_byte,
+                    w.ingest_gb_s,
+                    if w.bound_by_disk { "disk" } else { "network" }
+                )
+            })
+            .collect();
+        println!(
+            "| {} | {:.2}× | {} |",
+            scheme.name(),
+            scheme.storage_overhead(),
+            cells.join(" | ")
+        );
+    }
+    println!();
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let has = |s: &str| args.iter().any(|a| a == s);
@@ -349,7 +410,8 @@ fn main() {
         || has("bands-real")
         || has("qd")
         || has("failover")
-        || has("parity2");
+        || has("parity2")
+        || has("writes");
     if !any_mode || has("sim") {
         println!("# DiagonalDB phase 0 results\n");
         run_sim(scale);
@@ -368,6 +430,9 @@ fn main() {
     }
     if !any_mode || has("parity2") {
         phase0d::run_0e(scale);
+    }
+    if !any_mode || has("writes") {
+        run_writes();
     }
     if !any_mode || has("bands-real") {
         let kinds = band_kinds(8);

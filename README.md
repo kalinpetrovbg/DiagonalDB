@@ -44,7 +44,8 @@ Row stores keep rows together. Column stores keep columns together. DiagonalDB p
 - **Phase 0c (done):** drives that serve many reads at once. On modern NVMe the column store (`k = 1`) wins; fan-out pays off only on lanes with little parallelism of their own, where a middle band (`k = 4`) can beat both ends. Results: [docs/phase0c-results.md](docs/phase0c-results.md).
 - **Phase 0d (done):** failover with parity in every row against 3 copies. Half the storage, gentler degradation and no hotspot after a failure, but degraded column scans collapse and rebuild is slower. Results: [docs/phase0d-results.md](docs/phase0d-results.md).
 - **Phase 0e (done):** parity in the column direction too. Column parity (1.5× storage) fixes degraded scans; row + column parity (2.0×) degrades less than 3 copies; the pure diagonal with column parity keeps point reads unchanged when lanes die. Results: [docs/phase0e-results.md](docs/phase0e-results.md).
-- **Phase 0f (next):** writes: write-ahead log, memtable and sealing diagonal tiles with parity.
+- **Phase 0f (done):** the write path: Raft-replicated WAL, memtable, tiles sealed with parity in one batch. Same write latency for every scheme; column parity sustains 33–68% more ingest than 3 copies (analytic). Results: [docs/phase0f-results.md](docs/phase0f-results.md).
+- **Phase 1 (next):** the storage engine itself: on-disk diagonal tiles, WAL, memtable, sealing, recovery.
 
 ## License
 
