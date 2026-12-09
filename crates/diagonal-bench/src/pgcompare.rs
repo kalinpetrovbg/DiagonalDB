@@ -10,7 +10,7 @@ use std::fmt::Write as _;
 use std::io::Write as _;
 use std::time::Instant;
 
-use diagonal_store::{Key, Options, Placement, Store};
+use diagonal_store::{Durability, Key, Options, Placement, Store};
 use postgres::{Client, NoTls};
 
 use crate::engine::{self, Customer, FIRST_DAY};
@@ -33,7 +33,7 @@ CREATE INDEX usage_day ON usage (day);
 ";
 
 /// Everything about one customer as one JSON text, in one round trip.
-const ROW_SQL: &str = "
+pub(crate) const ROW_SQL: &str = "
 SELECT json_build_object(
   'id', c.id,
   'fields', json_build_object('active', c.active, 'balance', c.balance, 'name', c.name,
@@ -88,12 +88,13 @@ fn diagonal(data: &[Customer], picks: &[String], query: &[f32], threads: usize) 
         lanes: 16,
         placement: Placement::Shapes(1),
         seal_threshold: 1 << 20,
+        log_limit: 64 << 20,
         max_tiles: 8,
-        sync: false,
+        durability: Durability::Write,
     };
-    let mut db = Store::open(&dir, opts).expect("open");
+    let db = Store::open(&dir, opts).expect("open");
     let t = Instant::now();
-    engine::load(&mut db, data);
+    engine::load(&db, data);
     db.seal().expect("seal");
     db.compact().expect("compact");
     let mut side = Side {
@@ -165,14 +166,12 @@ fn copy(tx: &mut postgres::Transaction, table: &str, text: &str) -> Result<(), p
     Ok(())
 }
 
-fn postgres(
-    conn: &str,
+/// Creates the Phase 1c schema and loads the data set, 1000 customers per
+/// transaction, then `ANALYZE`. Returns the seconds it took.
+pub(crate) fn load_postgres(
+    client: &mut Client,
     data: &[Customer],
-    picks: &[String],
-    query: &[f32],
-    threads: usize,
-) -> Result<(Side, PgExtra), postgres::Error> {
-    let mut client = Client::connect(conn, NoTls)?;
+) -> Result<f64, postgres::Error> {
     client.batch_execute(SCHEMA)?;
     let t = Instant::now();
     for chunk in data.chunks(1000) {
@@ -202,8 +201,19 @@ fn postgres(
         tx.commit()?;
     }
     client.batch_execute("ANALYZE")?;
+    Ok(t.elapsed().as_secs_f64())
+}
+
+fn postgres(
+    conn: &str,
+    data: &[Customer],
+    picks: &[String],
+    query: &[f32],
+    threads: usize,
+) -> Result<(Side, PgExtra), postgres::Error> {
+    let mut client = Client::connect(conn, NoTls)?;
     let mut side = Side {
-        load: t.elapsed().as_secs_f64(),
+        load: load_postgres(&mut client, data)?,
         ..Side::default()
     };
     let disk: i64 = client

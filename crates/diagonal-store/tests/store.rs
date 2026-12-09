@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::PathBuf;
 
-use diagonal_store::{Error, Json, Key, Options, Placement, Shape, Store, Tx, Value};
+use diagonal_store::{Durability, Error, Json, Key, Options, Placement, Shape, Store, Tx, Value};
 
 const PLACEMENTS: [Placement; 4] = [
     Placement::Diagonal,
@@ -32,8 +32,9 @@ fn opts(placement: Placement) -> Options {
         lanes: 4,
         placement,
         seal_threshold: usize::MAX,
+        log_limit: u64::MAX,
         max_tiles: 8,
-        sync: false,
+        durability: Durability::Write,
     }
 }
 
@@ -45,7 +46,7 @@ fn json(text: &str) -> Json {
 fn fields_documents_and_edges_in_one_matrix() {
     for placement in PLACEMENTS {
         let dir = TempDir::new(&format!("mixed-{placement}"));
-        let mut db = Store::open(&dir.0, opts(placement)).unwrap();
+        let db = Store::open(&dir.0, opts(placement)).unwrap();
         let ticket = json(r#"{"status":"open","items":[{"sku":"A7","qty":2}],"tags":[]}"#);
         let mut tx = Tx::new();
         tx.set("customer/42", "name", "Ana")
@@ -108,7 +109,7 @@ fn fields_documents_and_edges_in_one_matrix() {
 #[test]
 fn writes_replace_whole_subtrees() {
     let dir = TempDir::new("subtrees");
-    let mut db = Store::open(&dir.0, opts(Placement::Diagonal)).unwrap();
+    let db = Store::open(&dir.0, opts(Placement::Diagonal)).unwrap();
     let e = "user/1";
     let mut tx = Tx::new();
     tx.set_doc(e, "p", json(r#"{"a":1,"b":{"c":2}}"#));
@@ -158,7 +159,7 @@ fn writes_replace_whole_subtrees() {
 #[test]
 fn a_bad_path_changes_nothing() {
     let dir = TempDir::new("badpath");
-    let mut db = Store::open(&dir.0, opts(Placement::Diagonal)).unwrap();
+    let db = Store::open(&dir.0, opts(Placement::Diagonal)).unwrap();
     let mut tx = Tx::new();
     tx.set("a", "ok", 1).set("b", "bad[", 2);
     assert!(matches!(db.commit(tx), Err(Error::Path(_))));
@@ -200,7 +201,7 @@ fn survives_seal_compaction_and_reopen() {
             assert_eq!(column.len(), expected, "{placement}");
         };
         {
-            let mut db = Store::open(&dir.0, o).unwrap();
+            let db = Store::open(&dir.0, o).unwrap();
             for round in 0..12 {
                 let mut tx = Tx::new();
                 for _ in 0..80 {
@@ -223,7 +224,7 @@ fn survives_seal_compaction_and_reopen() {
             }
             assert!(db.stats().lanes.iter().all(|l| l.tiles <= 3), "{placement}");
         }
-        let mut db = Store::open(&dir.0, o).unwrap();
+        let db = Store::open(&dir.0, o).unwrap();
         check(&db, &model);
         db.compact().unwrap();
         check(&db, &model);
@@ -234,12 +235,60 @@ fn survives_seal_compaction_and_reopen() {
     }
 }
 
+/// Automatic compaction merges the small recent tiles of a lane among
+/// themselves and keeps their deletions, which still hide cells of the
+/// large base tile it leaves alone.
+#[test]
+fn small_recent_tiles_merge_without_the_base() {
+    let dir = TempDir::new("tiered");
+    let mut o = opts(Placement::ByRow);
+    o.max_tiles = 3;
+    let check = |db: &Store| {
+        for k in 0..16 {
+            assert_eq!(db.get(&format!("e/{k}"), "x").unwrap(), None);
+            assert_eq!(
+                db.get(&format!("e/{}", 100 + k), "x").unwrap(),
+                Some(Value::Int(-1))
+            );
+        }
+        assert_eq!(db.aggregate("x").unwrap().count, 384);
+    };
+    {
+        let db = Store::open(&dir.0, o).unwrap();
+        let mut tx = Tx::new();
+        for e in 0..400 {
+            tx.set(&format!("e/{e}"), "x", e);
+        }
+        db.commit(tx).unwrap();
+        db.seal().unwrap();
+        // Each round adds a two-cell tile to one lane. A lane's third one
+        // takes it past `max_tiles`: the three are merged, the base stays;
+        // the fourth is added after them.
+        for k in 0..16 {
+            let mut tx = Tx::new();
+            tx.remove(&format!("e/{k}"), "x")
+                .set(&format!("e/{}", 100 + k), "x", -1);
+            db.commit(tx).unwrap();
+            db.seal().unwrap();
+        }
+        let stats = db.stats();
+        assert!(stats.lanes.iter().all(|l| l.tiles == 3), "{stats:?}");
+        assert_eq!(stats.cells(), 400 + 4 * 8);
+        check(&db);
+    }
+    let db = Store::open(&dir.0, o).unwrap();
+    check(&db);
+    db.compact().unwrap();
+    assert_eq!(db.stats().cells(), 384);
+    check(&db);
+}
+
 #[test]
 fn a_torn_log_tail_is_cut_off() {
     let dir = TempDir::new("torn");
     let wal = dir.0.join("wal.log");
     {
-        let mut db = Store::open(&dir.0, opts(Placement::Diagonal)).unwrap();
+        let db = Store::open(&dir.0, opts(Placement::Diagonal)).unwrap();
         let mut tx = Tx::new();
         tx.set("a", "x", 1);
         db.commit(tx).unwrap();
@@ -252,7 +301,7 @@ fn a_torn_log_tail_is_cut_off() {
         let f = fs::OpenOptions::new().write(true).open(&wal).unwrap();
         f.set_len(first + 5).unwrap();
     }
-    let mut db = Store::open(&dir.0, opts(Placement::Diagonal)).unwrap();
+    let db = Store::open(&dir.0, opts(Placement::Diagonal)).unwrap();
     assert_eq!(db.get("a", "x").unwrap(), Some(Value::Int(1)));
     assert_eq!(db.get("b", "x").unwrap(), None);
     let mut tx = Tx::new();
@@ -270,7 +319,7 @@ fn a_torn_log_tail_is_cut_off() {
 fn replaying_an_already_sealed_log_is_harmless() {
     let dir = TempDir::new("replay");
     let wal = dir.0.join("wal.log");
-    let mut db = Store::open(&dir.0, opts(Placement::Diagonal)).unwrap();
+    let db = Store::open(&dir.0, opts(Placement::Diagonal)).unwrap();
     let mut tx = Tx::new();
     tx.set("a", "x", 1)
         .link("a", "knows", "b")
@@ -283,7 +332,7 @@ fn replaying_an_already_sealed_log_is_harmless() {
     db.seal().unwrap();
     drop(db);
     fs::write(&wal, &log).unwrap();
-    let mut db = Store::open(&dir.0, opts(Placement::Diagonal)).unwrap();
+    let db = Store::open(&dir.0, opts(Placement::Diagonal)).unwrap();
     assert_eq!(db.get("a", "x").unwrap(), Some(Value::Int(1)));
     assert_eq!(db.get("b", "y").unwrap(), None);
     assert_eq!(db.in_edges("b", "knows"), vec!["a".to_string()]);
@@ -301,7 +350,7 @@ fn replaying_an_already_sealed_log_is_harmless() {
 fn leftovers_of_an_interrupted_seal_are_removed() {
     let dir = TempDir::new("orphans");
     {
-        let mut db = Store::open(&dir.0, opts(Placement::Diagonal)).unwrap();
+        let db = Store::open(&dir.0, opts(Placement::Diagonal)).unwrap();
         let mut tx = Tx::new();
         tx.set("a", "x", 1);
         db.commit(tx).unwrap();
@@ -344,7 +393,7 @@ fn the_diagonal_spreads_a_wide_entity() {
         (Placement::ByRow, 4.0),
     ] {
         let dir = TempDir::new(&format!("wide-{placement}"));
-        let mut db = Store::open(&dir.0, opts(placement)).unwrap();
+        let db = Store::open(&dir.0, opts(placement)).unwrap();
         let mut tx = Tx::new();
         for i in 0..1000 {
             tx.link("hub", "links", &format!("n/{i}"));
@@ -367,7 +416,7 @@ fn the_diagonal_spreads_a_wide_entity() {
 fn five_shapes_by_row_and_by_column() {
     for placement in PLACEMENTS {
         let dir = TempDir::new(&format!("shapes-{placement}"));
-        let mut db = Store::open(&dir.0, opts(placement)).unwrap();
+        let db = Store::open(&dir.0, opts(placement)).unwrap();
         let mut tx = Tx::new();
         for (i, name) in ["c/1", "c/2", "c/3"].iter().enumerate() {
             let x = i as f32;
@@ -438,7 +487,7 @@ fn the_shape_rotation_puts_every_shape_on_every_lane() {
     let dir = TempDir::new("rotation");
     let mut o = opts(Placement::Shapes(1));
     o.lanes = 8;
-    let mut db = Store::open(&dir.0, o).unwrap();
+    let db = Store::open(&dir.0, o).unwrap();
     let mut tx = Tx::new();
     for e in 0..40 {
         let name = format!("e/{e}");

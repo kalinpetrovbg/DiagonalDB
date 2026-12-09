@@ -6,7 +6,7 @@ use std::fs;
 use std::path::Path;
 use std::time::Instant;
 
-use diagonal_store::{Json, Key, Options, Placement, Shape, Store, Tx};
+use diagonal_store::{Durability, Json, Key, Options, Placement, Shape, Store, Tx};
 
 use crate::workload::{percentile, Rng, Zipf};
 use crate::{dur, rate};
@@ -111,7 +111,7 @@ pub(crate) fn generate(customers: usize, products: usize) -> Vec<Customer> {
 }
 
 /// Loads the data set, one transaction per 1000 customers.
-pub(crate) fn load(db: &mut Store, data: &[Customer]) {
+pub(crate) fn load(db: &Store, data: &[Customer]) {
     for chunk in data.chunks(1000) {
         let mut tx = Tx::new();
         for c in chunk {
@@ -184,12 +184,13 @@ pub fn run(scale: usize) {
             lanes,
             placement,
             seal_threshold: 1 << 20,
+            log_limit: 64 << 20,
             max_tiles: 8,
-            sync: false,
+            durability: Durability::Write,
         };
-        let mut db = Store::open(&dir, opts).expect("open");
+        let db = Store::open(&dir, opts).expect("open");
         let t = Instant::now();
-        load(&mut db, &data);
+        load(&db, &data);
         let ingest = t.elapsed().as_secs_f64();
         let t = Instant::now();
         db.seal().expect("seal");

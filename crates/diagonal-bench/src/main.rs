@@ -12,6 +12,7 @@
 //! cargo run --release -p diagonal-bench -- writes   # ingest cost of each redundancy scheme
 //! cargo run --release -p diagonal-bench -- graph    # power-law graph as an entity x entity matrix
 //! cargo run --release -p diagonal-bench -- engine   # the real storage engine on agent-memory data
+//! cargo run --release -p diagonal-bench -- hot      # many writers on a few hot entities
 //! cargo run --release -p diagonal-bench -- --quick # smaller runs
 //! ```
 //!
@@ -20,8 +21,11 @@
 mod engine;
 mod fault;
 mod graph;
+mod hot;
 #[cfg(feature = "postgres")]
 mod pgcompare;
+#[cfg(feature = "postgres")]
+mod pghot;
 mod phase0d;
 mod real;
 mod sim;
@@ -522,7 +526,9 @@ fn main() {
         || has("writes")
         || has("graph")
         || has("engine")
-        || has("postgres");
+        || has("hot")
+        || has("postgres")
+        || has("postgres-hot");
     if !any_mode || has("sim") {
         println!("# DiagonalDB phase 0 results\n");
         run_sim(scale);
@@ -551,19 +557,25 @@ fn main() {
     if !any_mode || has("engine") {
         engine::run(scale);
     }
+    let conn = args
+        .iter()
+        .position(|a| a == "--pg")
+        .and_then(|i| args.get(i + 1))
+        .map_or(
+            "host=/var/run/postgresql user=postgres dbname=postgres",
+            |s| s.as_str(),
+        );
     if has("postgres") {
-        let conn = args
-            .iter()
-            .position(|a| a == "--pg")
-            .and_then(|i| args.get(i + 1))
-            .map_or(
-                "host=/var/run/postgresql user=postgres dbname=postgres",
-                |s| s.as_str(),
-            );
         #[cfg(feature = "postgres")]
         pgcompare::run(scale, conn);
         #[cfg(not(feature = "postgres"))]
         eprintln!("the postgres mode needs --features postgres (server: {conn})");
+    }
+    if has("hot") {
+        hot::run(scale, None);
+    }
+    if has("postgres-hot") {
+        hot::run(scale, Some(conn));
     }
     if !any_mode || has("bands-real") {
         let kinds = band_kinds(8);

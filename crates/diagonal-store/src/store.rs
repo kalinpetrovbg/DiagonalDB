@@ -12,22 +12,47 @@
 //! list are leftovers of an interrupted seal and are removed on open. The WAL
 //! is replayed over the tiles on open; replaying a record that a seal already
 //! covered is harmless, because every cell write is idempotent.
+//!
+//! # Concurrency
+//!
+//! A [`Store`] is shared by threads (`&Store` or `Arc<Store>`). Every lane has
+//! its own lock, so a transaction locks only the lanes its cells live on:
+//! writers to different lanes, including writers to different fields of the
+//! same entity under a placement that spreads the entity, do not wait for
+//! each other. Each lane also has an executor thread that runs scans.
+//!
+//! - **Transactions are atomic for readers of a row**: `row`, `get`,
+//!   `document` and `out_edges` lock every lane of the row at once, so they
+//!   see a transaction completely or not at all.
+//! - **Scans are consistent per lane**: `column`, `aggregate`, `nearest`,
+//!   `in_edges` and `shape` read each lane at its own moment, as a read
+//!   committed scan would. They see no half-applied cell, but may see a
+//!   transaction on one lane and not yet on another.
+//! - Writes to the same cell are applied in the order they are logged.
+//!
+//! Lock order: the seal gate, the catalog, the lanes in ascending order, the
+//! log. A transaction that only uses known entities and keys shares the
+//! catalog; one that adds names holds it alone. Seals and compactions close
+//! the gate, so they wait for running commits and hold off new ones while
+//! they build tiles; reads go on meanwhile.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::fmt;
 use std::fs::{self, File};
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::thread;
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
 use crate::catalog::{Catalog, ColumnId, Key, RowId, Shape};
 use crate::codec::{check_crc, corrupt, put_str, put_varint, seal_crc, Reader};
 use crate::error::{Error, Result};
+use crate::executor::Executors;
 use crate::json::{flatten, is_within, parse_path, path_to_string, unflatten, Json, Seg};
 use crate::lane::Lane;
 use crate::tile::Tile;
 use crate::value::{decode_cell, encode_cell, Value};
-use crate::wal::Wal;
+use crate::wal::{Durability, Wal};
 
 /// Which lane holds the cell `(row, column)`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -136,10 +161,13 @@ pub struct Options {
     pub placement: Placement,
     /// Seal the memtables into tiles once they hold this many cells.
     pub seal_threshold: usize,
+    /// Seal once the log holds this many bytes, even if the memtables are
+    /// small (many writes to the same cells).
+    pub log_limit: u64,
     /// Compact a lane once it has more than this many tiles.
     pub max_tiles: usize,
-    /// `fsync` the log on every commit.
-    pub sync: bool,
+    /// When a commit is safe: on disk, in the operating system, or buffered.
+    pub durability: Durability,
 }
 
 impl Default for Options {
@@ -148,8 +176,9 @@ impl Default for Options {
             lanes: 8,
             placement: Placement::Diagonal,
             seal_threshold: 1 << 20,
+            log_limit: 64 << 20,
             max_tiles: 8,
-            sync: true,
+            durability: Durability::Sync,
         }
     }
 }
@@ -556,19 +585,279 @@ impl Batch {
         }
         buf
     }
+
+    fn is_empty(&self) -> bool {
+        self.rows.is_empty() && self.keys.is_empty() && self.cells.is_empty()
+    }
+}
+
+fn read<T>(l: &RwLock<T>) -> RwLockReadGuard<'_, T> {
+    l.read().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn write<T>(l: &RwLock<T>) -> RwLockWriteGuard<'_, T> {
+    l.write().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// The catalog as a transaction sees it while it is planned: shared when
+/// every name the transaction uses exists, exclusive when it adds names.
+enum Cat<'a> {
+    Shared(&'a Catalog),
+    Exclusive(&'a mut Catalog),
+}
+
+impl Cat<'_> {
+    fn get(&self) -> &Catalog {
+        match self {
+            Cat::Shared(c) => c,
+            Cat::Exclusive(c) => c,
+        }
+    }
+
+    /// The row of `name`, added to an exclusive catalog if it is new.
+    /// `None`: the name is new and the catalog is shared.
+    fn row(&mut self, name: &str, b: &mut Batch) -> Option<RowId> {
+        if let Some(id) = self.get().row(name) {
+            return Some(id);
+        }
+        match self {
+            Cat::Shared(_) => None,
+            Cat::Exclusive(c) => {
+                let id = c.add_row(name);
+                b.rows.push((id, name.to_string()));
+                Some(id)
+            }
+        }
+    }
+
+    fn key(&mut self, key: Key, b: &mut Batch) -> Option<ColumnId> {
+        if let Some(id) = self.get().col(&key) {
+            return Some(id);
+        }
+        match self {
+            Cat::Shared(_) => None,
+            Cat::Exclusive(c) => {
+                let id = c.add_key(key.clone());
+                b.keys.push((id, key));
+                Some(id)
+            }
+        }
+    }
+}
+
+/// Deletes, within the batch, the fields of `row` at `segs`, inside it,
+/// and at its ancestors (a scalar cannot also have children). Every such
+/// column the catalog knows gets a deletion; deletions of cells the row
+/// does not have are dropped once the lanes are locked.
+fn clear(cat: &Catalog, row: RowId, segs: &[Seg], b: &mut Batch) {
+    let root = path_to_string(segs);
+    for col in cat.fields_within(&root) {
+        b.cells.insert((row, col), None);
+    }
+    for i in 1..segs.len() {
+        if let Some(col) = cat.field(&path_to_string(&segs[..i])) {
+            b.cells.insert((row, col), None);
+        }
+    }
+}
+
+/// Resolves a transaction to cells. `None` when it needs a name that a
+/// shared catalog does not have: plan again with the catalog held alone.
+fn plan(mut cat: Cat<'_>, ops: &[Op]) -> Option<Batch> {
+    let mut b = Batch::default();
+    for op in ops {
+        match op {
+            Op::Set {
+                entity,
+                path,
+                value,
+            } => {
+                let segs = parse_path(path).expect("paths are checked before planning");
+                let row = cat.row(entity, &mut b)?;
+                clear(cat.get(), row, &segs, &mut b);
+                let col = cat.key(Key::Field(path_to_string(&segs)), &mut b)?;
+                b.cells.insert((row, col), Some(value.clone()));
+            }
+            Op::Doc { entity, path, doc } => {
+                let segs = parse_path(path).expect("paths are checked before planning");
+                let row = cat.row(entity, &mut b)?;
+                clear(cat.get(), row, &segs, &mut b);
+                let mut leaves = Vec::new();
+                flatten(&path_to_string(&segs), doc, &mut leaves);
+                for (p, v) in leaves {
+                    let col = cat.key(Key::Field(p), &mut b)?;
+                    b.cells.insert((row, col), Some(v));
+                }
+            }
+            Op::Remove { entity, path } => {
+                let segs = parse_path(path).expect("paths are checked before planning");
+                if let Some(row) = cat.get().row(entity) {
+                    clear(cat.get(), row, &segs, &mut b);
+                }
+            }
+            Op::Link {
+                source,
+                label,
+                target,
+                value,
+            } => {
+                let s = cat.row(source, &mut b)?;
+                let t = cat.row(target, &mut b)?;
+                let key = Key::Edge {
+                    label: label.clone(),
+                    target: t,
+                };
+                let col = cat.key(key, &mut b)?;
+                b.cells.insert((s, col), Some(value.clone()));
+            }
+            Op::Unlink {
+                source,
+                label,
+                target,
+            } => {
+                let c = cat.get();
+                if let (Some(s), Some(t)) = (c.row(source), c.row(target)) {
+                    let key = Key::Edge {
+                        label: label.clone(),
+                        target: t,
+                    };
+                    if let Some(col) = c.col(&key) {
+                        b.cells.insert((s, col), None);
+                    }
+                }
+            }
+            Op::Vector {
+                entity,
+                name,
+                values,
+            } => {
+                let row = cat.row(entity, &mut b)?;
+                let col = cat.key(Key::Vector(name.clone()), &mut b)?;
+                b.cells
+                    .insert((row, col), Some(Value::Vector(values.clone())));
+            }
+            Op::Record {
+                entity,
+                name,
+                bucket,
+                value,
+            } => {
+                let row = cat.row(entity, &mut b)?;
+                let key = Key::Series {
+                    name: name.clone(),
+                    bucket: *bucket,
+                };
+                let col = cat.key(key, &mut b)?;
+                b.cells.insert((row, col), Some(value.clone()));
+            }
+        }
+    }
+    Some(b)
+}
+
+/// Replays one log record into the catalog and the memtables (on open,
+/// before the lanes are shared).
+fn replay(
+    catalog: &mut Catalog,
+    lanes: &mut [Lane],
+    placement: Placement,
+    data: &[u8],
+) -> Result<()> {
+    let mut r = Reader::new(data);
+    for _ in 0..r.usize()? {
+        let id = r.u32()?;
+        let name = r.str()?;
+        catalog.restore_row(id, &name)?;
+    }
+    for _ in 0..r.usize()? {
+        let id = r.u32()?;
+        let key = Key::decode(&mut r)?;
+        catalog.restore_key(id, key)?;
+    }
+    for _ in 0..r.usize()? {
+        let row = r.u32()?;
+        let col = r.u32()?;
+        let cell = decode_cell(&mut r)?;
+        if row as usize >= catalog.rows_len() || col as usize >= catalog.keys_len() {
+            return Err(corrupt("log refers to an unknown entity or key"));
+        }
+        let lane = placement.lane(lanes.len(), row, col, catalog.shape(col));
+        lanes[lane].put(row, col, cell);
+    }
+    if !r.is_empty() {
+        return Err(corrupt("trailing bytes in log record"));
+    }
+    Ok(())
+}
+
+/// Builds the view of one entity from its cells.
+fn assemble(cat: &Catalog, row: RowId, cells: Vec<(ColumnId, Value)>) -> EntityView {
+    let mut leaves: Vec<(&str, Value)> = Vec::new();
+    let mut edges: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut vectors = BTreeMap::new();
+    let mut history: BTreeMap<String, BTreeMap<i64, Value>> = BTreeMap::new();
+    for (c, v) in cells {
+        match cat.key(c) {
+            Key::Field(p) => leaves.push((p, v)),
+            Key::Edge { label, target } => edges
+                .entry(label.clone())
+                .or_default()
+                .push(cat.name(*target).to_string()),
+            Key::Vector(name) => {
+                if let Value::Vector(x) = v {
+                    vectors.insert(name.clone(), x);
+                }
+            }
+            Key::Series { name, bucket } => {
+                history.entry(name.clone()).or_default().insert(*bucket, v);
+            }
+        }
+    }
+    leaves.sort_by(|a, b| a.0.cmp(b.0));
+    let fields = if leaves.is_empty() {
+        Json::Object(BTreeMap::new())
+    } else {
+        unflatten(
+            leaves
+                .into_iter()
+                .map(|(p, v)| (parse_path(p).expect("stored paths are valid"), v)),
+        )
+    };
+    for targets in edges.values_mut() {
+        targets.sort();
+    }
+    EntityView {
+        name: cat.name(row).to_string(),
+        fields,
+        edges,
+        vectors,
+        history,
+    }
+}
+
+/// The best `k` of `(score, row)`, highest score first.
+fn best(mut v: Vec<(f32, RowId)>, k: usize) -> Vec<(f32, RowId)> {
+    v.sort_unstable_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
+    v.truncate(k);
+    v
 }
 
 pub struct Store {
-    dir: PathBuf,
+    dir: Arc<PathBuf>,
     opts: Options,
     lanes_n: usize,
     placement: Placement,
-    catalog: Catalog,
-    lanes: Vec<Lane>,
+    /// Commits hold it shared; seals and compactions hold it alone.
+    gate: RwLock<()>,
+    catalog: RwLock<Catalog>,
+    lanes: Arc<[RwLock<Lane>]>,
+    exec: Executors,
     wal: Wal,
-    next_seq: u64,
-    catalog_seq: u64,
-    poisoned: bool,
+    /// Cells in all memtables.
+    mem_cells: AtomicUsize,
+    next_seq: AtomicU64,
+    catalog_seq: AtomicU64,
+    poisoned: AtomicBool,
 }
 
 impl Store {
@@ -592,7 +881,7 @@ impl Store {
                 m
             }
         };
-        let catalog = if manifest.catalog_seq == 0 {
+        let mut catalog = if manifest.catalog_seq == 0 {
             Catalog::default()
         } else {
             let data = fs::read(dir.join(catalog_file(manifest.catalog_seq)))?;
@@ -628,23 +917,28 @@ impl Store {
                 let _ = fs::remove_file(entry.path());
             }
         }
-        let (wal, records) = Wal::open(&dir.join("wal.log"), opts.sync)?;
-        let mut store = Store {
-            dir,
+        let (wal, records) = Wal::open(&dir.join("wal.log"), opts.durability)?;
+        for record in &records {
+            replay(&mut catalog, &mut lanes, manifest.placement, record)?;
+        }
+        let mem_cells = lanes.iter().map(Lane::mem_cells).sum();
+        let lanes: Arc<[RwLock<Lane>]> = lanes.into_iter().map(RwLock::new).collect();
+        let exec = Executors::start(&lanes)?;
+        Ok(Store {
+            dir: Arc::new(dir),
             opts,
             lanes_n: manifest.lanes,
             placement: manifest.placement,
-            catalog,
+            gate: RwLock::new(()),
+            catalog: RwLock::new(catalog),
             lanes,
+            exec,
             wal,
-            next_seq: manifest.next_seq,
-            catalog_seq: manifest.catalog_seq,
-            poisoned: false,
-        };
-        for record in &records {
-            store.replay(record)?;
-        }
-        Ok(store)
+            mem_cells: AtomicUsize::new(mem_cells),
+            next_seq: AtomicU64::new(manifest.next_seq),
+            catalog_seq: AtomicU64::new(manifest.catalog_seq),
+            poisoned: AtomicBool::new(false),
+        })
     }
 
     pub fn lanes(&self) -> usize {
@@ -656,103 +950,30 @@ impl Store {
     }
 
     pub fn dir(&self) -> &Path {
-        &self.dir
+        self.dir.as_path()
     }
 
-    fn lane_of(&self, row: RowId, col: ColumnId) -> usize {
-        self.placement
-            .lane(self.lanes_n, row, col, self.catalog.shape(col))
+    fn lane_of(&self, cat: &Catalog, row: RowId, col: ColumnId) -> usize {
+        self.placement.lane(self.lanes_n, row, col, cat.shape(col))
     }
 
-    fn replay(&mut self, data: &[u8]) -> Result<()> {
-        let mut r = Reader::new(data);
-        for _ in 0..r.usize()? {
-            let id = r.u32()?;
-            let name = r.str()?;
-            self.catalog.restore_row(id, &name)?;
-        }
-        for _ in 0..r.usize()? {
-            let id = r.u32()?;
-            let key = Key::decode(&mut r)?;
-            self.catalog.restore_key(id, key)?;
-        }
-        for _ in 0..r.usize()? {
-            let row = r.u32()?;
-            let col = r.u32()?;
-            let cell = decode_cell(&mut r)?;
-            if row as usize >= self.catalog.rows_len() || col as usize >= self.catalog.keys_len() {
-                return Err(corrupt("log refers to an unknown entity or key"));
-            }
-            let lane = self.lane_of(row, col);
-            self.lanes[lane].put(row, col, cell);
-        }
-        if !r.is_empty() {
-            return Err(corrupt("trailing bytes in log record"));
-        }
-        Ok(())
-    }
-
-    fn intern_row(&mut self, name: &str, b: &mut Batch) -> RowId {
-        if let Some(id) = self.catalog.row(name) {
-            return id;
-        }
-        let id = self.catalog.add_row(name);
-        b.rows.push((id, name.to_string()));
-        id
-    }
-
-    fn intern_key(&mut self, key: Key, b: &mut Batch) -> ColumnId {
-        if let Some(id) = self.catalog.col(&key) {
-            return id;
-        }
-        let id = self.catalog.add_key(key.clone());
-        b.keys.push((id, key));
-        id
-    }
-
-    /// Deletes, within the batch, the fields of `row` at `segs`, inside it,
-    /// and at its ancestors (a scalar cannot also have children).
-    fn clear(
-        &self,
-        row: RowId,
-        segs: &[Seg],
-        first_new_row: RowId,
-        existing: &mut HashMap<RowId, Vec<ColumnId>>,
-        b: &mut Batch,
-    ) {
-        let root = path_to_string(segs);
-        let ancestors: Vec<String> = (1..segs.len())
-            .map(|i| path_to_string(&segs[..i]))
-            .collect();
-        let hit = |col: ColumnId| match self.catalog.key(col) {
-            Key::Field(p) => is_within(p, &root) || ancestors.contains(p),
-            Key::Edge { .. } | Key::Vector(_) | Key::Series { .. } => false,
-        };
-        let mut doomed: Vec<ColumnId> = Vec::new();
-        if row < first_new_row {
-            let cols = existing
-                .entry(row)
-                .or_insert_with(|| self.row_cells(row).into_iter().map(|(c, _)| c).collect());
-            doomed.extend(cols.iter().copied().filter(|&c| hit(c)));
-        }
-        doomed.extend(
-            b.cells
-                .range((row, 0)..=(row, ColumnId::MAX))
-                .filter(|(_, v)| v.is_some())
-                .map(|(&(_, c), _)| c)
-                .filter(|&c| hit(c)),
-        );
-        for c in doomed {
-            b.cells.insert((row, c), None);
+    fn check(&self) -> Result<()> {
+        if self.poisoned.load(Ordering::Acquire) {
+            Err(Error::Poisoned)
+        } else {
+            Ok(())
         }
     }
 
-    /// Commits a transaction: one log record, then the memtables. Seals when
-    /// the memtables reach the threshold.
-    pub fn commit(&mut self, tx: Tx) -> Result<()> {
-        if self.poisoned {
-            return Err(Error::Poisoned);
-        }
+    fn poison(&self) {
+        self.poisoned.store(true, Ordering::Release);
+    }
+
+    /// Commits a transaction: one log record, then the memtables. Safe to
+    /// call from many threads at once. Seals when the memtables or the log
+    /// reach their limits.
+    pub fn commit(&self, tx: Tx) -> Result<()> {
+        self.check()?;
         // Validate first, so a bad path changes nothing.
         for op in &tx.ops {
             match op {
@@ -762,138 +983,106 @@ impl Store {
                 Op::Link { .. } | Op::Unlink { .. } | Op::Vector { .. } | Op::Record { .. } => {}
             }
         }
-        let first_new_row = RowId::try_from(self.catalog.rows_len()).expect("row ids fit u32");
-        let mut b = Batch::default();
-        let mut existing = HashMap::new();
-        for op in tx.ops {
-            match op {
-                Op::Set {
-                    entity,
-                    path,
-                    value,
-                } => {
-                    let segs = parse_path(&path)?;
-                    let row = self.intern_row(&entity, &mut b);
-                    self.clear(row, &segs, first_new_row, &mut existing, &mut b);
-                    let col = self.intern_key(Key::Field(path_to_string(&segs)), &mut b);
-                    b.cells.insert((row, col), Some(value));
-                }
-                Op::Doc { entity, path, doc } => {
-                    let segs = parse_path(&path)?;
-                    let row = self.intern_row(&entity, &mut b);
-                    self.clear(row, &segs, first_new_row, &mut existing, &mut b);
-                    let mut leaves = Vec::new();
-                    flatten(&path_to_string(&segs), &doc, &mut leaves);
-                    for (p, v) in leaves {
-                        let col = self.intern_key(Key::Field(p), &mut b);
-                        b.cells.insert((row, col), Some(v));
+        {
+            let _gate = read(&self.gate);
+            self.check()?;
+            let end = {
+                let cat = read(&self.catalog);
+                let planned = plan(Cat::Shared(&cat), &tx.ops);
+                match planned {
+                    Some(b) => self.apply(&cat, b)?,
+                    None => {
+                        drop(cat);
+                        let mut cat = write(&self.catalog);
+                        let b = plan(Cat::Exclusive(&mut cat), &tx.ops)
+                            .expect("an exclusive catalog plans every operation");
+                        self.apply(&cat, b)?
                     }
                 }
-                Op::Remove { entity, path } => {
-                    let segs = parse_path(&path)?;
-                    if let Some(row) = self.catalog.row(&entity) {
-                        self.clear(row, &segs, first_new_row, &mut existing, &mut b);
-                    }
-                }
-                Op::Link {
-                    source,
-                    label,
-                    target,
-                    value,
-                } => {
-                    let s = self.intern_row(&source, &mut b);
-                    let t = self.intern_row(&target, &mut b);
-                    let col = self.intern_key(Key::Edge { label, target: t }, &mut b);
-                    b.cells.insert((s, col), Some(value));
-                }
-                Op::Unlink {
-                    source,
-                    label,
-                    target,
-                } => {
-                    if let (Some(s), Some(t)) =
-                        (self.catalog.row(&source), self.catalog.row(&target))
-                    {
-                        if let Some(col) = self.catalog.col(&Key::Edge { label, target: t }) {
-                            b.cells.insert((s, col), None);
-                        }
-                    }
-                }
-                Op::Vector {
-                    entity,
-                    name,
-                    values,
-                } => {
-                    let row = self.intern_row(&entity, &mut b);
-                    let col = self.intern_key(Key::Vector(name), &mut b);
-                    b.cells.insert((row, col), Some(Value::Vector(values)));
-                }
-                Op::Record {
-                    entity,
-                    name,
-                    bucket,
-                    value,
-                } => {
-                    let row = self.intern_row(&entity, &mut b);
-                    let col = self.intern_key(Key::Series { name, bucket }, &mut b);
-                    b.cells.insert((row, col), Some(value));
-                }
+            };
+            if let Some(end) = end {
+                self.wal.commit(end).inspect_err(|_| self.poison())?;
             }
         }
-        if b.rows.is_empty() && b.keys.is_empty() && b.cells.is_empty() {
-            return Ok(());
-        }
-        if let Err(e) = self.wal.append(&b.encode()) {
-            self.poisoned = true;
-            return Err(e);
-        }
-        for ((row, col), cell) in b.cells {
-            let lane = self.lane_of(row, col);
-            self.lanes[lane].put(row, col, cell);
-        }
-        if self.lanes.iter().map(Lane::mem_cells).sum::<usize>() >= self.opts.seal_threshold {
+        if self.mem_cells.load(Ordering::Relaxed) >= self.opts.seal_threshold
+            || self.wal.len() >= self.opts.log_limit
+        {
             self.seal()?;
         }
         Ok(())
     }
 
-    /// Writes every lane's memtable as a new tile, in parallel, then empties
-    /// the log.
-    pub fn seal(&mut self) -> Result<()> {
-        if self.poisoned {
-            return Err(Error::Poisoned);
+    /// Locks the lanes the batch writes (in ascending order), drops
+    /// deletions of cells that do not exist, logs the batch and applies it.
+    /// Returns the end of its log record, or `None` if nothing was left.
+    fn apply(&self, cat: &Catalog, mut b: Batch) -> Result<Option<u64>> {
+        let mut ids: Vec<usize> = b
+            .cells
+            .keys()
+            .map(|&(r, c)| self.lane_of(cat, r, c))
+            .collect();
+        ids.sort_unstable();
+        ids.dedup();
+        let mut guards: Vec<RwLockWriteGuard<'_, Lane>> =
+            ids.iter().map(|&i| write(&self.lanes[i])).collect();
+        let slot = |lane: usize| ids.binary_search(&lane).expect("the lane is locked");
+        b.cells.retain(|&(r, c), v| {
+            v.is_some() || guards[slot(self.lane_of(cat, r, c))].get(r, c).is_some()
+        });
+        if b.is_empty() {
+            return Ok(None);
         }
-        if self.lanes.iter().all(|l| l.mem_cells() == 0) {
+        let end = self
+            .wal
+            .append(&b.encode())
+            .inspect_err(|_| self.poison())?;
+        let before: usize = guards.iter().map(|g| g.mem_cells()).sum();
+        for ((r, c), cell) in b.cells {
+            guards[slot(self.lane_of(cat, r, c))].put(r, c, cell);
+        }
+        let after: usize = guards.iter().map(|g| g.mem_cells()).sum();
+        self.mem_cells.fetch_add(after - before, Ordering::Relaxed);
+        Ok(Some(end))
+    }
+
+    /// Writes the log that [`Durability::Buffer`] holds in memory out to
+    /// the operating system.
+    pub fn flush(&self) -> Result<()> {
+        self.check()?;
+        let _gate = read(&self.gate);
+        self.wal.flush().inspect_err(|_| self.poison())
+    }
+
+    /// Writes every lane's memtable as a new tile, each on its lane's
+    /// executor, then empties the log.
+    pub fn seal(&self) -> Result<()> {
+        self.check()?;
+        let _gate = write(&self.gate);
+        self.check()?;
+        self.seal_closed()
+    }
+
+    /// [`Store::seal`] with the gate already closed.
+    fn seal_closed(&self) -> Result<()> {
+        if self.mem_cells.load(Ordering::Relaxed) == 0 {
             return Ok(());
         }
-        let seq = self.next_seq;
-        let dir = &self.dir;
-        let built: Vec<Result<Option<Tile>>> = thread::scope(|s| {
-            let handles: Vec<_> = self
-                .lanes
-                .iter()
-                .enumerate()
-                .map(|(i, lane)| {
-                    s.spawn(move || -> Result<Option<Tile>> {
-                        if lane.mem_cells() == 0 {
-                            return Ok(None);
-                        }
-                        let tile = lane.mem_tile(seq);
-                        write_synced(&tile_path(dir, i, seq), &tile.encode())?;
-                        Ok(Some(tile))
-                    })
-                })
-                .collect();
-            handles
-                .into_iter()
-                .map(|h| h.join().expect("seal thread panicked"))
-                .collect()
+        let seq = self.next_seq.load(Ordering::Relaxed);
+        let dir = Arc::clone(&self.dir);
+        let built = self.exec.run(move |i, lane| -> Result<Option<Tile>> {
+            let lane = read(lane);
+            if lane.mem_cells() == 0 {
+                return Ok(None);
+            }
+            let tile = lane.mem_tile(seq);
+            write_synced(&tile_path(&dir, i, seq), &tile.encode())?;
+            Ok(Some(tile))
         });
         // On error the new files are not in the manifest; the next open removes them.
         let tiles = built.into_iter().collect::<Result<Vec<_>>>()?;
         write_synced(
             &self.dir.join(catalog_file(seq)),
-            &seal_crc(self.catalog.encode()),
+            &seal_crc(read(&self.catalog).encode()),
         )?;
         Manifest {
             lanes: self.lanes_n,
@@ -905,7 +1094,8 @@ impl Store {
                 .iter()
                 .zip(&tiles)
                 .map(|(l, t)| {
-                    l.tiles
+                    read(l)
+                        .tiles
                         .iter()
                         .map(|x| x.seq)
                         .chain(t.as_ref().map(|t| t.seq))
@@ -915,205 +1105,181 @@ impl Store {
         }
         .write(&self.dir)?;
         // The manifest is the commit point: from here on the seal has happened.
-        for (lane, tile) in self.lanes.iter_mut().zip(tiles) {
+        for (lane, tile) in self.lanes.iter().zip(tiles) {
+            let mut lane = write(lane);
             if let Some(t) = tile {
                 lane.tiles.push(t);
             }
             lane.clear_mem();
         }
-        let old_catalog = self.catalog_seq;
-        self.catalog_seq = seq;
-        self.next_seq = seq + 1;
+        self.mem_cells.store(0, Ordering::Relaxed);
+        self.next_seq.store(seq + 1, Ordering::Relaxed);
+        let old_catalog = self.catalog_seq.swap(seq, Ordering::Relaxed);
         if old_catalog != 0 {
             let _ = fs::remove_file(self.dir.join(catalog_file(old_catalog)));
         }
-        if let Err(e) = self.wal.reset() {
-            self.poisoned = true;
-            return Err(e);
-        }
+        self.wal.reset().inspect_err(|_| self.poison())?;
         if self
             .lanes
             .iter()
-            .any(|l| l.tiles.len() > self.opts.max_tiles)
+            .any(|l| read(l).tiles.len() > self.opts.max_tiles)
         {
-            self.compact()?;
+            self.compact_closed(false)?;
         }
         Ok(())
     }
 
     /// Merges the tiles of every lane that has more than one into a single
     /// tile, dropping deleted and overwritten cells.
-    pub fn compact(&mut self) -> Result<()> {
-        if self.poisoned {
-            return Err(Error::Poisoned);
-        }
-        let seq = self.next_seq;
-        let dir = &self.dir;
-        let built: Vec<Result<Option<Tile>>> = thread::scope(|s| {
-            let handles: Vec<_> = self
-                .lanes
-                .iter()
-                .enumerate()
-                .map(|(i, lane)| {
-                    s.spawn(move || -> Result<Option<Tile>> {
-                        if lane.tiles.len() < 2 {
-                            return Ok(None);
-                        }
-                        let tile = lane.compacted_tile(seq);
-                        write_synced(&tile_path(dir, i, seq), &tile.encode())?;
-                        Ok(Some(tile))
-                    })
-                })
-                .collect();
-            handles
-                .into_iter()
-                .map(|h| h.join().expect("compaction thread panicked"))
-                .collect()
-        });
-        let tiles = built.into_iter().collect::<Result<Vec<_>>>()?;
-        if tiles.iter().all(Option::is_none) {
+    pub fn compact(&self) -> Result<()> {
+        self.check()?;
+        let _gate = write(&self.gate);
+        self.check()?;
+        self.compact_closed(true)
+    }
+
+    /// `full`: every lane with two or more tiles is merged into one tile.
+    /// Otherwise only lanes over `max_tiles` are compacted, size-tiered
+    /// ([`Lane::tail_start`]).
+    fn compact_closed(&self, full: bool) -> Result<()> {
+        let seq = self.next_seq.load(Ordering::Relaxed);
+        let dir = Arc::clone(&self.dir);
+        let max_tiles = self.opts.max_tiles;
+        let built = self
+            .exec
+            .run(move |i, lane| -> Result<Option<(usize, Tile)>> {
+                let lane = read(lane);
+                let n = lane.tiles.len();
+                if n < 2 || (!full && n <= max_tiles) {
+                    return Ok(None);
+                }
+                let from = if full { 0 } else { lane.tail_start() };
+                let tile = lane.merged_tile(from, seq);
+                write_synced(&tile_path(&dir, i, seq), &tile.encode())?;
+                Ok(Some((from, tile)))
+            });
+        let merged = built.into_iter().collect::<Result<Vec<_>>>()?;
+        if merged.iter().all(Option::is_none) {
             return Ok(());
         }
         Manifest {
             lanes: self.lanes_n,
             placement: self.placement,
-            catalog_seq: self.catalog_seq,
+            catalog_seq: self.catalog_seq.load(Ordering::Relaxed),
             next_seq: seq + 1,
             tiles: self
                 .lanes
                 .iter()
-                .zip(&tiles)
-                .map(|(l, t)| match t {
-                    Some(t) => vec![t.seq],
-                    None => l.tiles.iter().map(|x| x.seq).collect(),
+                .zip(&merged)
+                .map(|(l, m)| {
+                    let l = read(l);
+                    match m {
+                        Some((from, t)) => l.tiles[..*from]
+                            .iter()
+                            .map(|x| x.seq)
+                            .chain([t.seq])
+                            .collect(),
+                        None => l.tiles.iter().map(|x| x.seq).collect(),
+                    }
                 })
                 .collect(),
         }
         .write(&self.dir)?;
-        for (i, (lane, tile)) in self.lanes.iter_mut().zip(tiles).enumerate() {
-            if let Some(t) = tile {
-                for old in std::mem::replace(&mut lane.tiles, vec![t]) {
-                    let _ = fs::remove_file(tile_path(&self.dir, i, old.seq));
+        for (i, (lane, m)) in self.lanes.iter().zip(merged).enumerate() {
+            if let Some((from, t)) = m {
+                let old: Vec<Tile> = {
+                    let mut lane = write(lane);
+                    let old = lane.tiles.split_off(from);
+                    lane.tiles.push(t);
+                    old
+                };
+                for o in old {
+                    let _ = fs::remove_file(tile_path(&self.dir, i, o.seq));
                 }
             }
         }
-        self.next_seq = seq + 1;
+        self.next_seq.store(seq + 1, Ordering::Relaxed);
         Ok(())
     }
 
+    /// The live cells of `row`. Every lane of the row is held at once, so
+    /// the row is read as of one moment, never half of a transaction.
     fn row_cells(&self, row: RowId) -> Vec<(ColumnId, Value)> {
+        let mut ids = self.placement.row_lanes(self.lanes_n, row);
+        ids.sort_unstable();
+        let guards: Vec<_> = ids.iter().map(|&i| read(&self.lanes[i])).collect();
         let mut out = Vec::new();
-        for lane in self.placement.row_lanes(self.lanes_n, row) {
-            self.lanes[lane].row(row, &mut out);
+        for g in &guards {
+            g.row(row, &mut out);
         }
         out
     }
 
-    fn field_col(&self, path: &str) -> Result<Option<ColumnId>> {
-        let segs = parse_path(path)?;
-        Ok(self.catalog.col(&Key::Field(path_to_string(&segs))))
+    /// Runs `f` over the column `col` of every lane, on the lanes' executors.
+    fn on_column<T, F>(&self, col: ColumnId, f: F) -> Vec<T>
+    where
+        T: Send + 'static,
+        F: Fn(&Lane, ColumnId) -> T + Send + Sync + 'static,
+    {
+        self.exec.run(move |_, lane| f(&read(lane), col))
     }
 
     /// The value at one field path of one entity.
     pub fn get(&self, entity: &str, path: &str) -> Result<Option<Value>> {
-        let col = self.field_col(path)?;
-        let (Some(row), Some(col)) = (self.catalog.row(entity), col) else {
+        let path = path_to_string(&parse_path(path)?);
+        let cat = read(&self.catalog);
+        let (Some(row), Some(col)) = (cat.row(entity), cat.field(&path)) else {
             return Ok(None);
         };
-        Ok(self.lanes[self.lane_of(row, col)].get(row, col).cloned())
-    }
-
-    /// Builds the view of one entity from its cells.
-    fn assemble(&self, row: RowId, cells: Vec<(ColumnId, Value)>) -> EntityView {
-        let mut leaves: Vec<(&str, Value)> = Vec::new();
-        let mut edges: BTreeMap<String, Vec<String>> = BTreeMap::new();
-        let mut vectors = BTreeMap::new();
-        let mut history: BTreeMap<String, BTreeMap<i64, Value>> = BTreeMap::new();
-        for (c, v) in cells {
-            match self.catalog.key(c) {
-                Key::Field(p) => leaves.push((p, v)),
-                Key::Edge { label, target } => edges
-                    .entry(label.clone())
-                    .or_default()
-                    .push(self.catalog.name(*target).to_string()),
-                Key::Vector(name) => {
-                    if let Value::Vector(x) = v {
-                        vectors.insert(name.clone(), x);
-                    }
-                }
-                Key::Series { name, bucket } => {
-                    history.entry(name.clone()).or_default().insert(*bucket, v);
-                }
-            }
-        }
-        leaves.sort_by(|a, b| a.0.cmp(b.0));
-        let fields = if leaves.is_empty() {
-            Json::Object(BTreeMap::new())
-        } else {
-            unflatten(
-                leaves
-                    .into_iter()
-                    .map(|(p, v)| (parse_path(p).expect("stored paths are valid"), v)),
-            )
-        };
-        for targets in edges.values_mut() {
-            targets.sort();
-        }
-        EntityView {
-            name: self.catalog.name(row).to_string(),
-            fields,
-            edges,
-            vectors,
-            history,
-        }
+        let lane = self.lane_of(&cat, row, col);
+        let value = read(&self.lanes[lane]).get(row, col).cloned();
+        Ok(value)
     }
 
     /// `row(entity)`: everything about one entity, in every shape, read from
     /// the lanes its row spans.
     pub fn row(&self, entity: &str) -> Option<EntityView> {
-        let row = self.catalog.row(entity)?;
+        let cat = read(&self.catalog);
+        let row = cat.row(entity)?;
         let cells = self.row_cells(row);
         if cells.is_empty() {
             return None;
         }
-        Some(self.assemble(row, cells))
+        Some(assemble(&cat, row, cells))
     }
 
-    /// One shape across all entities: every lane scans its cells of that
-    /// shape in parallel. With the shape rotation this is a diagonal of the
+    /// One shape across all entities: every lane's executor scans its cells
+    /// of that shape. With the shape rotation this is a diagonal of the
     /// matrix.
     pub fn shape(&self, shape: Shape) -> Vec<EntityView> {
-        let catalog = &self.catalog;
-        let parts: Vec<Vec<(RowId, ColumnId, Value)>> = thread::scope(|s| {
-            let handles: Vec<_> = self
-                .lanes
-                .iter()
-                .map(|lane| {
-                    s.spawn(move || {
-                        let mut out = Vec::new();
-                        for col in lane.columns() {
-                            if catalog.shape(col) == shape {
-                                lane.column(col, |r, v| out.push((r, col, v.clone())));
-                            }
-                        }
-                        out
-                    })
-                })
-                .collect();
-            handles
-                .into_iter()
-                .map(|h| h.join().expect("scan thread panicked"))
-                .collect()
+        let wanted: Arc<Vec<bool>> = {
+            let cat = read(&self.catalog);
+            Arc::new(
+                (0..cat.keys_len())
+                    .map(|c| cat.shape(c as ColumnId) == shape)
+                    .collect(),
+            )
+        };
+        let parts = self.exec.run(move |_, lane| {
+            let lane = read(lane);
+            let mut out = Vec::new();
+            for col in lane.columns() {
+                if wanted.get(col as usize).copied().unwrap_or(false) {
+                    lane.column(col, |r, v| out.push((r, col, v.clone())));
+                }
+            }
+            out
         });
         let mut by_row: BTreeMap<RowId, Vec<(ColumnId, Value)>> = BTreeMap::new();
         for (r, c, v) in parts.into_iter().flatten() {
             by_row.entry(r).or_default().push((c, v));
         }
+        let cat = read(&self.catalog);
         by_row
             .into_iter()
             .map(|(r, mut cells)| {
                 cells.sort_unstable_by_key(|&(c, _)| c);
-                self.assemble(r, cells)
+                assemble(&cat, r, cells)
             })
             .collect()
     }
@@ -1127,51 +1293,36 @@ impl Store {
     }
 
     /// The `k` entities whose embedding `name` is most similar (cosine) to
-    /// `query`, best first. A column read: every lane scores its share in
-    /// parallel.
+    /// `query`, best first. A column read: every lane's executor scores its
+    /// share.
     pub fn nearest(&self, name: &str, query: &[f32], k: usize) -> Vec<(String, f32)> {
-        let Some(col) = self.catalog.col(&Key::Vector(name.to_string())) else {
+        let Some(col) = read(&self.catalog).col(&Key::Vector(name.to_string())) else {
             return Vec::new();
         };
         let qn = query.iter().map(|x| x * x).sum::<f32>().sqrt();
         if qn == 0.0 || k == 0 {
             return Vec::new();
         }
-        let best = |mut v: Vec<(f32, RowId)>| {
-            v.sort_unstable_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
-            v.truncate(k);
-            v
-        };
-        let parts: Vec<Vec<(f32, RowId)>> = thread::scope(|s| {
-            let handles: Vec<_> = self
-                .lanes
-                .iter()
-                .map(|lane| {
-                    s.spawn(move || {
-                        let mut scored = Vec::new();
-                        lane.column(col, |r, v| {
-                            if let Some(x) = v.as_vector() {
-                                if x.len() == query.len() {
-                                    let dot: f32 = x.iter().zip(query).map(|(a, b)| a * b).sum();
-                                    let xn = x.iter().map(|a| a * a).sum::<f32>().sqrt();
-                                    if xn > 0.0 {
-                                        scored.push((dot / (qn * xn), r));
-                                    }
-                                }
-                            }
-                        });
-                        best(scored)
-                    })
-                })
-                .collect();
-            handles
-                .into_iter()
-                .map(|h| h.join().expect("scan thread panicked"))
-                .collect()
+        let query: Arc<[f32]> = query.into();
+        let parts = self.on_column(col, move |lane, col| {
+            let mut scored = Vec::new();
+            lane.column(col, |r, v| {
+                if let Some(x) = v.as_vector() {
+                    if x.len() == query.len() {
+                        let dot: f32 = x.iter().zip(query.iter()).map(|(a, b)| a * b).sum();
+                        let xn = x.iter().map(|a| a * a).sum::<f32>().sqrt();
+                        if xn > 0.0 {
+                            scored.push((dot / (qn * xn), r));
+                        }
+                    }
+                }
+            });
+            best(scored, k)
         });
-        best(parts.into_iter().flatten().collect())
+        let cat = read(&self.catalog);
+        best(parts.into_iter().flatten().collect(), k)
             .into_iter()
-            .map(|(score, r)| (self.catalog.name(r).to_string(), score))
+            .map(|(score, r)| (cat.name(r).to_string(), score))
             .collect()
     }
 
@@ -1179,13 +1330,14 @@ impl Store {
     pub fn document(&self, entity: &str, path: &str) -> Result<Option<Json>> {
         let segs = parse_path(path)?;
         let root = path_to_string(&segs);
-        let Some(row) = self.catalog.row(entity) else {
+        let cat = read(&self.catalog);
+        let Some(row) = cat.row(entity) else {
             return Ok(None);
         };
         let mut leaves: Vec<(&str, Value)> = self
             .row_cells(row)
             .into_iter()
-            .filter_map(|(c, v)| match self.catalog.key(c) {
+            .filter_map(|(c, v)| match cat.key(c) {
                 Key::Field(p) if is_within(p, &root) => Some((p.as_str(), v)),
                 _ => None,
             })
@@ -1200,11 +1352,14 @@ impl Store {
         }))))
     }
 
+    /// The live cells of a column, by row, read by every lane's executor.
     fn column_cells(&self, col: ColumnId) -> Vec<(RowId, Value)> {
-        let mut cells = Vec::new();
-        for lane in &self.lanes {
-            lane.column(col, |r, v| cells.push((r, v.clone())));
-        }
+        let parts = self.on_column(col, |lane, col| {
+            let mut out = Vec::new();
+            lane.column(col, |r, v| out.push((r, v.clone())));
+            out
+        });
+        let mut cells: Vec<(RowId, Value)> = parts.into_iter().flatten().collect();
         cells.sort_unstable_by_key(|&(r, _)| r);
         cells
     }
@@ -1212,7 +1367,8 @@ impl Store {
     /// `column(path)`: one field across every entity that has it,
     /// `(entity, value)` in order of entity creation.
     pub fn column(&self, path: &str) -> Result<Vec<(String, Value)>> {
-        let Some(col) = self.field_col(path)? else {
+        let path = path_to_string(&parse_path(path)?);
+        let Some(col) = read(&self.catalog).field(&path) else {
             return Ok(Vec::new());
         };
         Ok(self.named_column(col))
@@ -1221,47 +1377,53 @@ impl Store {
     /// One key of any kind across every entity: a field, an edge, an
     /// embedding or one time bucket of a series.
     pub fn column_of(&self, key: &Key) -> Vec<(String, Value)> {
-        self.catalog
-            .col(key)
-            .map(|col| self.named_column(col))
-            .unwrap_or_default()
+        let col = read(&self.catalog).col(key);
+        col.map(|col| self.named_column(col)).unwrap_or_default()
     }
 
     fn named_column(&self, col: ColumnId) -> Vec<(String, Value)> {
-        self.column_cells(col)
+        let cells = self.column_cells(col);
+        let cat = read(&self.catalog);
+        cells
             .into_iter()
-            .map(|(r, v)| (self.catalog.name(r).to_string(), v))
+            .map(|(r, v)| (cat.name(r).to_string(), v))
             .collect()
     }
 
     /// Entities with an edge `label` pointing to `target` (a column read).
     pub fn in_edges(&self, target: &str, label: &str) -> Vec<String> {
-        let Some(t) = self.catalog.row(target) else {
+        let col = {
+            let cat = read(&self.catalog);
+            cat.row(target).and_then(|t| {
+                cat.col(&Key::Edge {
+                    label: label.to_string(),
+                    target: t,
+                })
+            })
+        };
+        let Some(col) = col else {
             return Vec::new();
         };
-        let Some(col) = self.catalog.col(&Key::Edge {
-            label: label.to_string(),
-            target: t,
-        }) else {
-            return Vec::new();
-        };
-        self.column_cells(col)
+        let cells = self.column_cells(col);
+        let cat = read(&self.catalog);
+        cells
             .into_iter()
-            .map(|(r, _)| self.catalog.name(r).to_string())
+            .map(|(r, _)| cat.name(r).to_string())
             .collect()
     }
 
     /// Edges leaving `source` (a row read): `(label, target, value)`.
     pub fn out_edges(&self, source: &str, label: Option<&str>) -> Vec<(String, String, Value)> {
-        let Some(row) = self.catalog.row(source) else {
+        let cat = read(&self.catalog);
+        let Some(row) = cat.row(source) else {
             return Vec::new();
         };
         let mut out: Vec<(String, String, Value)> = self
             .row_cells(row)
             .into_iter()
-            .filter_map(|(c, v)| match self.catalog.key(c) {
+            .filter_map(|(c, v)| match cat.key(c) {
                 Key::Edge { label: l, target } if label.is_none_or(|x| x == l) => {
-                    Some((l.clone(), self.catalog.name(*target).to_string(), v))
+                    Some((l.clone(), cat.name(*target).to_string(), v))
                 }
                 _ => None,
             })
@@ -1271,64 +1433,64 @@ impl Store {
     }
 
     /// Count, sum, minimum and maximum of a numeric field over all
-    /// entities, every lane scanned by its own thread.
+    /// entities, every lane scanned by its executor.
     pub fn aggregate(&self, path: &str) -> Result<Aggregate> {
-        Ok(self
-            .field_col(path)?
-            .map(|col| self.aggregate_col(col))
-            .unwrap_or_default())
+        let path = path_to_string(&parse_path(path)?);
+        let col = read(&self.catalog).field(&path);
+        Ok(col.map(|col| self.aggregate_col(col)).unwrap_or_default())
     }
 
     /// [`Store::aggregate`] over a key of any kind, for example one time
     /// bucket of a series.
     pub fn aggregate_of(&self, key: &Key) -> Aggregate {
-        self.catalog
-            .col(key)
-            .map(|col| self.aggregate_col(col))
-            .unwrap_or_default()
+        let col = read(&self.catalog).col(key);
+        col.map(|col| self.aggregate_col(col)).unwrap_or_default()
     }
 
     fn aggregate_col(&self, col: ColumnId) -> Aggregate {
-        let parts: Vec<Aggregate> = thread::scope(|s| {
-            let handles: Vec<_> = self
-                .lanes
-                .iter()
-                .map(|lane| {
-                    s.spawn(move || {
-                        let mut a = Aggregate::default();
-                        lane.column(col, |_, v| {
-                            if let Some(x) = v.as_f64() {
-                                a.add(x);
-                            }
-                        });
-                        a
-                    })
-                })
-                .collect();
-            handles
-                .into_iter()
-                .map(|h| h.join().expect("scan thread panicked"))
-                .collect()
-        });
-        parts
-            .into_iter()
-            .fold(Aggregate::default(), Aggregate::merge)
+        self.on_column(col, |lane, col| {
+            let mut a = Aggregate::default();
+            lane.column(col, |_, v| {
+                if let Some(x) = v.as_f64() {
+                    a.add(x);
+                }
+            });
+            a
+        })
+        .into_iter()
+        .fold(Aggregate::default(), Aggregate::merge)
     }
 
     pub fn stats(&self) -> Stats {
+        let (entities, keys) = {
+            let cat = read(&self.catalog);
+            (cat.rows_len(), cat.keys_len())
+        };
         Stats {
-            entities: self.catalog.rows_len(),
-            keys: self.catalog.keys_len(),
+            entities,
+            keys,
             wal_bytes: self.wal.len(),
             lanes: self
                 .lanes
                 .iter()
-                .map(|l| LaneStats {
-                    memtable_cells: l.mem_cells(),
-                    sealed_cells: l.tile_cells(),
-                    tiles: l.tiles.len(),
+                .map(|l| {
+                    let l = read(l);
+                    LaneStats {
+                        memtable_cells: l.mem_cells(),
+                        sealed_cells: l.tile_cells(),
+                        tiles: l.tiles.len(),
+                    }
                 })
                 .collect(),
+        }
+    }
+}
+
+impl Drop for Store {
+    /// Writes out a buffered log, so a clean shutdown loses nothing.
+    fn drop(&mut self) {
+        if self.check().is_ok() {
+            let _ = self.wal.flush();
         }
     }
 }
