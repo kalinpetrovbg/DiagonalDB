@@ -19,6 +19,10 @@
 
 *Rethinking data. Redefining intelligence.*
 
+<img src="docs/img/principle.svg" width="100%" alt="Store diagonally, read by row or by column"/>
+
+**Store diagonally. Read by row or by column. Get the whole answer either way.**
+
 </div>
 
 ## Our Vision
