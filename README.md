@@ -1,6 +1,8 @@
-# DiagonalDB
-
 <div align="center">
+
+<img src="assets/diagonaldb-logo.svg" width="160" alt="DiagonalDB Logo"/>
+
+# DiagonalDB
 
 ## Beyond Rows. Beyond Columns.
 
@@ -13,9 +15,11 @@
 ![Agent First](https://img.shields.io/badge/AGENT--FIRST-7B2FBE?style=for-the-badge)
 ![Diagonal Storage](https://img.shields.io/badge/DIAGONAL--STORAGE-0078D4?style=for-the-badge)
 
-</div>
-
 ---
+
+*Rethinking data. Redefining intelligence.*
+
+</div>
 
 ## Our Vision
 
@@ -24,8 +28,6 @@ Rethinking the foundations of data storage for a world driven by artificial inte
 DiagonalDB is an ambitious database engine project written in Rust, exploring an entirely new approach to data architecture beyond traditional rows and columns.
 
 **A new database paradigm for a new era of computing.**
-
----
 
 ## Development Status
 
