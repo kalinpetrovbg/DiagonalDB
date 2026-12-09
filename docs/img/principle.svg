@@ -1,345 +1,187 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1500" height="1010" viewBox="0 0 1500 1010" font-family="Segoe UI, Inter, Helvetica, Arial, sans-serif">
-<defs>
-<linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0b1026"/><stop offset="0.55" stop-color="#171a46"/><stop offset="1" stop-color="#2a1346"/></linearGradient>
-<radialGradient id="halo" cx="0.36" cy="0.48" r="0.5"><stop offset="0" stop-color="#6d5dfc" stop-opacity="0.35"/><stop offset="1" stop-color="#6d5dfc" stop-opacity="0"/></radialGradient>
-<linearGradient id="g0" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff7a7a"/><stop offset="1" stop-color="#e0336b"/></linearGradient>
-<linearGradient id="g1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5ab8ff"/><stop offset="1" stop-color="#2b5fe0"/></linearGradient>
-<linearGradient id="g2" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4ee0a8"/><stop offset="1" stop-color="#0a9a6a"/></linearGradient>
-<linearGradient id="g3" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#b69cff"/><stop offset="1" stop-color="#7535e8"/></linearGradient>
-<linearGradient id="g4" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffd04d"/><stop offset="1" stop-color="#f5761a"/></linearGradient>
-<linearGradient id="rowGlow" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#ffe259"/><stop offset="1" stop-color="#ffa751"/></linearGradient>
-<linearGradient id="colGlow" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5ab8ff"/><stop offset="1" stop-color="#00f2fe"/></linearGradient>
-<linearGradient id="diagLine" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffffff" stop-opacity="0.0"/><stop offset="0.5" stop-color="#ffffff" stop-opacity="0.55"/><stop offset="1" stop-color="#ffffff" stop-opacity="0.0"/></linearGradient>
-<linearGradient id="card" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff" stop-opacity="0.11"/><stop offset="1" stop-color="#ffffff" stop-opacity="0.04"/></linearGradient>
-<filter id="shadow" x="-20%" y="-20%" width="140%" height="140%"><feDropShadow dx="0" dy="6" stdDeviation="7" flood-color="#000000" flood-opacity="0.45"/></filter>
-<filter id="glow" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="6" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
-<marker id="arrowRow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="4" markerHeight="4" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#ffa751"/></marker>
-<marker id="arrowCol" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="4" markerHeight="4" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#00f2fe"/></marker>
-</defs>
-<rect width="1500" height="1010" rx="28" fill="url(#bg)"/>
-<rect width="1500" height="1010" rx="28" fill="url(#halo)"/>
-<circle cx="37" cy="91" r="0.6" fill="#ffffff" opacity="0.08"/>
-<circle cx="248" cy="228" r="1.1" fill="#ffffff" opacity="0.12"/>
-<circle cx="459" cy="365" r="1.6" fill="#ffffff" opacity="0.16"/>
-<circle cx="670" cy="502" r="0.6" fill="#ffffff" opacity="0.20"/>
-<circle cx="881" cy="639" r="1.1" fill="#ffffff" opacity="0.24"/>
-<circle cx="1092" cy="776" r="1.6" fill="#ffffff" opacity="0.08"/>
-<circle cx="1303" cy="913" r="0.6" fill="#ffffff" opacity="0.12"/>
-<circle cx="14" cy="40" r="1.1" fill="#ffffff" opacity="0.16"/>
-<circle cx="225" cy="177" r="1.6" fill="#ffffff" opacity="0.20"/>
-<circle cx="436" cy="314" r="0.6" fill="#ffffff" opacity="0.24"/>
-<circle cx="647" cy="451" r="1.1" fill="#ffffff" opacity="0.08"/>
-<circle cx="858" cy="588" r="1.6" fill="#ffffff" opacity="0.12"/>
-<circle cx="1069" cy="725" r="0.6" fill="#ffffff" opacity="0.16"/>
-<circle cx="1280" cy="862" r="1.1" fill="#ffffff" opacity="0.20"/>
-<circle cx="1491" cy="999" r="1.6" fill="#ffffff" opacity="0.24"/>
-<circle cx="202" cy="126" r="0.6" fill="#ffffff" opacity="0.08"/>
-<circle cx="413" cy="263" r="1.1" fill="#ffffff" opacity="0.12"/>
-<circle cx="624" cy="400" r="1.6" fill="#ffffff" opacity="0.16"/>
-<circle cx="835" cy="537" r="0.6" fill="#ffffff" opacity="0.20"/>
-<circle cx="1046" cy="674" r="1.1" fill="#ffffff" opacity="0.24"/>
-<circle cx="1257" cy="811" r="1.6" fill="#ffffff" opacity="0.08"/>
-<circle cx="1468" cy="948" r="0.6" fill="#ffffff" opacity="0.12"/>
-<circle cx="179" cy="75" r="1.1" fill="#ffffff" opacity="0.16"/>
-<circle cx="390" cy="212" r="1.6" fill="#ffffff" opacity="0.20"/>
-<circle cx="601" cy="349" r="0.6" fill="#ffffff" opacity="0.24"/>
-<circle cx="812" cy="486" r="1.1" fill="#ffffff" opacity="0.08"/>
-<circle cx="1023" cy="623" r="1.6" fill="#ffffff" opacity="0.12"/>
-<circle cx="1234" cy="760" r="0.6" fill="#ffffff" opacity="0.16"/>
-<circle cx="1445" cy="897" r="1.1" fill="#ffffff" opacity="0.20"/>
-<circle cx="156" cy="24" r="1.6" fill="#ffffff" opacity="0.24"/>
-<circle cx="367" cy="161" r="0.6" fill="#ffffff" opacity="0.08"/>
-<circle cx="578" cy="298" r="1.1" fill="#ffffff" opacity="0.12"/>
-<circle cx="789" cy="435" r="1.6" fill="#ffffff" opacity="0.16"/>
-<circle cx="1000" cy="572" r="0.6" fill="#ffffff" opacity="0.20"/>
-<circle cx="1211" cy="709" r="1.1" fill="#ffffff" opacity="0.24"/>
-<circle cx="1422" cy="846" r="1.6" fill="#ffffff" opacity="0.08"/>
-<circle cx="133" cy="983" r="0.6" fill="#ffffff" opacity="0.12"/>
-<circle cx="344" cy="110" r="1.1" fill="#ffffff" opacity="0.16"/>
-<circle cx="555" cy="247" r="1.6" fill="#ffffff" opacity="0.20"/>
-<circle cx="766" cy="384" r="0.6" fill="#ffffff" opacity="0.24"/>
-<circle cx="977" cy="521" r="1.1" fill="#ffffff" opacity="0.08"/>
-<circle cx="1188" cy="658" r="1.6" fill="#ffffff" opacity="0.12"/>
-<circle cx="1399" cy="795" r="0.6" fill="#ffffff" opacity="0.16"/>
-<circle cx="110" cy="932" r="1.1" fill="#ffffff" opacity="0.20"/>
-<circle cx="321" cy="59" r="1.6" fill="#ffffff" opacity="0.24"/>
-<circle cx="532" cy="196" r="0.6" fill="#ffffff" opacity="0.08"/>
-<circle cx="743" cy="333" r="1.1" fill="#ffffff" opacity="0.12"/>
-<circle cx="954" cy="470" r="1.6" fill="#ffffff" opacity="0.16"/>
-<circle cx="1165" cy="607" r="0.6" fill="#ffffff" opacity="0.20"/>
-<circle cx="1376" cy="744" r="1.1" fill="#ffffff" opacity="0.24"/>
-<circle cx="87" cy="881" r="1.6" fill="#ffffff" opacity="0.08"/>
-<circle cx="298" cy="8" r="0.6" fill="#ffffff" opacity="0.12"/>
-<circle cx="509" cy="145" r="1.1" fill="#ffffff" opacity="0.16"/>
-<circle cx="720" cy="282" r="1.6" fill="#ffffff" opacity="0.20"/>
-<circle cx="931" cy="419" r="0.6" fill="#ffffff" opacity="0.24"/>
-<circle cx="1142" cy="556" r="1.1" fill="#ffffff" opacity="0.08"/>
-<circle cx="1353" cy="693" r="1.6" fill="#ffffff" opacity="0.12"/>
-<circle cx="64" cy="830" r="0.6" fill="#ffffff" opacity="0.16"/>
-<circle cx="275" cy="967" r="1.1" fill="#ffffff" opacity="0.20"/>
-<circle cx="486" cy="94" r="1.6" fill="#ffffff" opacity="0.24"/>
-<circle cx="697" cy="231" r="0.6" fill="#ffffff" opacity="0.08"/>
-<circle cx="908" cy="368" r="1.1" fill="#ffffff" opacity="0.12"/>
-<circle cx="1119" cy="505" r="1.6" fill="#ffffff" opacity="0.16"/>
-<circle cx="1330" cy="642" r="0.6" fill="#ffffff" opacity="0.20"/>
-<circle cx="41" cy="779" r="1.1" fill="#ffffff" opacity="0.24"/>
-<circle cx="252" cy="916" r="1.6" fill="#ffffff" opacity="0.08"/>
-<circle cx="463" cy="43" r="0.6" fill="#ffffff" opacity="0.12"/>
-<circle cx="674" cy="180" r="1.1" fill="#ffffff" opacity="0.16"/>
-<circle cx="885" cy="317" r="1.6" fill="#ffffff" opacity="0.20"/>
-<circle cx="1096" cy="454" r="0.6" fill="#ffffff" opacity="0.24"/>
-<text x="60" y="78" font-size="38" font-weight="800" fill="#ffffff">Store diagonally. <tspan fill="#ffc05a">Read by row</tspan> or <tspan fill="#38e1ff">by column</tspan>.</text>
-<text x="60" y="114" font-size="18" fill="#c7c9ef">One copy of the data. Every entity holds five shapes; each row shifts them one lane to the right, so every lane holds every shape.</text>
-<rect x="60" y="140" width="91" height="32" rx="16" fill="url(#g0)" filter="url(#shadow)"/>
-<text x="78" y="161" font-size="15" font-weight="700" fill="#ffffff">Table</text>
-<rect x="165" y="140" width="82" height="32" rx="16" fill="url(#g1)" filter="url(#shadow)"/>
-<text x="183" y="161" font-size="15" font-weight="700" fill="#ffffff">JSON</text>
-<rect x="261" y="140" width="91" height="32" rx="16" fill="url(#g2)" filter="url(#shadow)"/>
-<text x="279" y="161" font-size="15" font-weight="700" fill="#ffffff">Graph</text>
-<rect x="366" y="140" width="100" height="32" rx="16" fill="url(#g3)" filter="url(#shadow)"/>
-<text x="384" y="161" font-size="15" font-weight="700" fill="#ffffff">Vector</text>
-<rect x="480" y="140" width="109" height="32" rx="16" fill="url(#g4)" filter="url(#shadow)"/>
-<text x="498" y="161" font-size="15" font-weight="700" fill="#ffffff">History</text>
-<rect x="268" y="206" width="60" height="26" rx="13" fill="#ffffff" fill-opacity="0.10" stroke="#ffffff" stroke-opacity="0.25"/>
-<text x="298.0" y="224" text-anchor="middle" font-size="13" font-weight="600" fill="#e6e7ff">lane 0</text>
-<rect x="374" y="206" width="60" height="26" rx="13" fill="#ffffff" fill-opacity="0.10" stroke="#ffffff" stroke-opacity="0.25"/>
-<text x="404.0" y="224" text-anchor="middle" font-size="13" font-weight="600" fill="#e6e7ff">lane 1</text>
-<rect x="480" y="206" width="60" height="26" rx="13" fill="#ffffff" fill-opacity="0.10" stroke="#ffffff" stroke-opacity="0.25"/>
-<text x="510.0" y="224" text-anchor="middle" font-size="13" font-weight="600" fill="#e6e7ff">lane 2</text>
-<rect x="586" y="206" width="60" height="26" rx="13" fill="#ffffff" fill-opacity="0.10" stroke="#ffffff" stroke-opacity="0.25"/>
-<text x="616.0" y="224" text-anchor="middle" font-size="13" font-weight="600" fill="#e6e7ff">lane 3</text>
-<rect x="692" y="206" width="60" height="26" rx="13" fill="#ffffff" fill-opacity="0.10" stroke="#ffffff" stroke-opacity="0.25"/>
-<text x="722.0" y="224" text-anchor="middle" font-size="13" font-weight="600" fill="#e6e7ff">lane 4</text>
-<text x="232" y="303.0" text-anchor="end" font-size="15" font-weight="600" fill="#c7c9ef">agent/1</text>
-<text x="232" y="409.0" text-anchor="end" font-size="15" font-weight="600" fill="#c7c9ef">customer/7</text>
-<text x="232" y="515.0" text-anchor="end" font-size="15" font-weight="800" fill="#ffc05a">customer/42</text>
-<text x="232" y="621.0" text-anchor="end" font-size="15" font-weight="600" fill="#c7c9ef">product/9</text>
-<text x="232" y="727.0" text-anchor="end" font-size="15" font-weight="600" fill="#c7c9ef">ticket/301</text>
-<line x1="220" y1="220" x2="800" y2="800" stroke="url(#diagLine)" stroke-width="3" stroke-dasharray="2 9" stroke-linecap="round"/>
-<g opacity="0.55" filter="url(#shadow)">
-<rect x="250" y="250" width="96" height="96" rx="18" fill="url(#g0)"/>
-<rect x="251.5" y="251.5" width="93" height="48.0" rx="16" fill="#ffffff" fill-opacity="0.13"/>
-<rect x="283.0" y="277" width="30" height="22" rx="3" stroke="#ffffff" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/><line x1="283.0" y1="285" x2="313.0" y2="285" stroke="#ffffff" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/><line x1="283.0" y1="292" x2="313.0" y2="292" stroke="#ffffff" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/><line x1="294.0" y1="277" x2="294.0" y2="299" stroke="#ffffff" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
-<text x="298.0" y="328" text-anchor="middle" font-size="13.5" font-weight="700" fill="#ffffff">Table</text>
-</g>
-<g opacity="1" filter="url(#shadow)">
-<rect x="356" y="250" width="96" height="96" rx="18" fill="url(#g1)"/>
-<rect x="357.5" y="251.5" width="93" height="48.0" rx="16" fill="#ffffff" fill-opacity="0.13"/>
-<text x="404.0" y="297" text-anchor="middle" font-size="27" font-weight="800" fill="#ffffff" font-family="Consolas, monospace">{ }</text>
-<text x="404.0" y="328" text-anchor="middle" font-size="13.5" font-weight="700" fill="#ffffff">JSON</text>
-</g>
-<g opacity="0.55" filter="url(#shadow)">
-<rect x="462" y="250" width="96" height="96" rx="18" fill="url(#g2)"/>
-<rect x="463.5" y="251.5" width="93" height="48.0" rx="16" fill="#ffffff" fill-opacity="0.13"/>
-<line x1="497.0" y1="296" x2="510.0" y2="278" stroke="#ffffff" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/><line x1="510.0" y1="278" x2="523.0" y2="296" stroke="#ffffff" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/><line x1="497.0" y1="296" x2="523.0" y2="296" stroke="#ffffff" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/><circle cx="497.0" cy="296" r="4.5" fill="#ffffff"/><circle cx="510.0" cy="278" r="4.5" fill="#ffffff"/><circle cx="523.0" cy="296" r="4.5" fill="#ffffff"/>
-<text x="510.0" y="328" text-anchor="middle" font-size="13.5" font-weight="700" fill="#ffffff">Graph</text>
-</g>
-<g opacity="0.55" filter="url(#shadow)">
-<rect x="568" y="250" width="96" height="96" rx="18" fill="url(#g3)"/>
-<rect x="569.5" y="251.5" width="93" height="48.0" rx="16" fill="#ffffff" fill-opacity="0.13"/>
-<line x1="603.0" y1="298" x2="627.0" y2="279" stroke="#ffffff" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/><path d="M618.0,278 L628.0,278 L628.0,288" stroke="#ffffff" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/><circle cx="603.0" cy="298" r="3" fill="#ffffff"/>
-<text x="616.0" y="328" text-anchor="middle" font-size="13.5" font-weight="700" fill="#ffffff">Vector</text>
-</g>
-<g opacity="0.55" filter="url(#shadow)">
-<rect x="674" y="250" width="96" height="96" rx="18" fill="url(#g4)"/>
-<rect x="675.5" y="251.5" width="93" height="48.0" rx="16" fill="#ffffff" fill-opacity="0.13"/>
-<polyline points="706.0,296 714.0,290 721.0,294 728.0,282 738.0,278" stroke="#ffffff" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
-<text x="722.0" y="328" text-anchor="middle" font-size="13.5" font-weight="700" fill="#ffffff">History</text>
-</g>
-<g opacity="0.55" filter="url(#shadow)">
-<rect x="250" y="356" width="96" height="96" rx="18" fill="url(#g4)"/>
-<rect x="251.5" y="357.5" width="93" height="48.0" rx="16" fill="#ffffff" fill-opacity="0.13"/>
-<polyline points="282.0,402 290.0,396 297.0,400 304.0,388 314.0,384" stroke="#ffffff" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
-<text x="298.0" y="434" text-anchor="middle" font-size="13.5" font-weight="700" fill="#ffffff">History</text>
-</g>
-<g opacity="0.55" filter="url(#shadow)">
-<rect x="356" y="356" width="96" height="96" rx="18" fill="url(#g0)"/>
-<rect x="357.5" y="357.5" width="93" height="48.0" rx="16" fill="#ffffff" fill-opacity="0.13"/>
-<rect x="389.0" y="383" width="30" height="22" rx="3" stroke="#ffffff" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/><line x1="389.0" y1="391" x2="419.0" y2="391" stroke="#ffffff" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/><line x1="389.0" y1="398" x2="419.0" y2="398" stroke="#ffffff" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/><line x1="400.0" y1="383" x2="400.0" y2="405" stroke="#ffffff" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
-<text x="404.0" y="434" text-anchor="middle" font-size="13.5" font-weight="700" fill="#ffffff">Table</text>
-</g>
-<g opacity="1" filter="url(#shadow)">
-<rect x="462" y="356" width="96" height="96" rx="18" fill="url(#g1)"/>
-<rect x="463.5" y="357.5" width="93" height="48.0" rx="16" fill="#ffffff" fill-opacity="0.13"/>
-<text x="510.0" y="403" text-anchor="middle" font-size="27" font-weight="800" fill="#ffffff" font-family="Consolas, monospace">{ }</text>
-<text x="510.0" y="434" text-anchor="middle" font-size="13.5" font-weight="700" fill="#ffffff">JSON</text>
-</g>
-<g opacity="0.55" filter="url(#shadow)">
-<rect x="568" y="356" width="96" height="96" rx="18" fill="url(#g2)"/>
-<rect x="569.5" y="357.5" width="93" height="48.0" rx="16" fill="#ffffff" fill-opacity="0.13"/>
-<line x1="603.0" y1="402" x2="616.0" y2="384" stroke="#ffffff" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/><line x1="616.0" y1="384" x2="629.0" y2="402" stroke="#ffffff" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/><line x1="603.0" y1="402" x2="629.0" y2="402" stroke="#ffffff" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/><circle cx="603.0" cy="402" r="4.5" fill="#ffffff"/><circle cx="616.0" cy="384" r="4.5" fill="#ffffff"/><circle cx="629.0" cy="402" r="4.5" fill="#ffffff"/>
-<text x="616.0" y="434" text-anchor="middle" font-size="13.5" font-weight="700" fill="#ffffff">Graph</text>
-</g>
-<g opacity="0.55" filter="url(#shadow)">
-<rect x="674" y="356" width="96" height="96" rx="18" fill="url(#g3)"/>
-<rect x="675.5" y="357.5" width="93" height="48.0" rx="16" fill="#ffffff" fill-opacity="0.13"/>
-<line x1="709.0" y1="404" x2="733.0" y2="385" stroke="#ffffff" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/><path d="M724.0,384 L734.0,384 L734.0,394" stroke="#ffffff" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/><circle cx="709.0" cy="404" r="3" fill="#ffffff"/>
-<text x="722.0" y="434" text-anchor="middle" font-size="13.5" font-weight="700" fill="#ffffff">Vector</text>
-</g>
-<g opacity="1" filter="url(#shadow)">
-<rect x="250" y="462" width="96" height="96" rx="18" fill="url(#g3)"/>
-<rect x="251.5" y="463.5" width="93" height="48.0" rx="16" fill="#ffffff" fill-opacity="0.13"/>
-<line x1="285.0" y1="510" x2="309.0" y2="491" stroke="#ffffff" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/><path d="M300.0,490 L310.0,490 L310.0,500" stroke="#ffffff" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/><circle cx="285.0" cy="510" r="3" fill="#ffffff"/>
-<text x="298.0" y="540" text-anchor="middle" font-size="13.5" font-weight="700" fill="#ffffff">Vector</text>
-</g>
-<g opacity="1" filter="url(#shadow)">
-<rect x="356" y="462" width="96" height="96" rx="18" fill="url(#g4)"/>
-<rect x="357.5" y="463.5" width="93" height="48.0" rx="16" fill="#ffffff" fill-opacity="0.13"/>
-<polyline points="388.0,508 396.0,502 403.0,506 410.0,494 420.0,490" stroke="#ffffff" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
-<text x="404.0" y="540" text-anchor="middle" font-size="13.5" font-weight="700" fill="#ffffff">History</text>
-</g>
-<g opacity="1" filter="url(#shadow)">
-<rect x="462" y="462" width="96" height="96" rx="18" fill="url(#g0)"/>
-<rect x="463.5" y="463.5" width="93" height="48.0" rx="16" fill="#ffffff" fill-opacity="0.13"/>
-<rect x="495.0" y="489" width="30" height="22" rx="3" stroke="#ffffff" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/><line x1="495.0" y1="497" x2="525.0" y2="497" stroke="#ffffff" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/><line x1="495.0" y1="504" x2="525.0" y2="504" stroke="#ffffff" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/><line x1="506.0" y1="489" x2="506.0" y2="511" stroke="#ffffff" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
-<text x="510.0" y="540" text-anchor="middle" font-size="13.5" font-weight="700" fill="#ffffff">Table</text>
-</g>
-<g opacity="1" filter="url(#shadow)">
-<rect x="568" y="462" width="96" height="96" rx="18" fill="url(#g1)"/>
-<rect x="569.5" y="463.5" width="93" height="48.0" rx="16" fill="#ffffff" fill-opacity="0.13"/>
-<text x="616.0" y="509" text-anchor="middle" font-size="27" font-weight="800" fill="#ffffff" font-family="Consolas, monospace">{ }</text>
-<text x="616.0" y="540" text-anchor="middle" font-size="13.5" font-weight="700" fill="#ffffff">JSON</text>
-</g>
-<g opacity="1" filter="url(#shadow)">
-<rect x="674" y="462" width="96" height="96" rx="18" fill="url(#g2)"/>
-<rect x="675.5" y="463.5" width="93" height="48.0" rx="16" fill="#ffffff" fill-opacity="0.13"/>
-<line x1="709.0" y1="508" x2="722.0" y2="490" stroke="#ffffff" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/><line x1="722.0" y1="490" x2="735.0" y2="508" stroke="#ffffff" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/><line x1="709.0" y1="508" x2="735.0" y2="508" stroke="#ffffff" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/><circle cx="709.0" cy="508" r="4.5" fill="#ffffff"/><circle cx="722.0" cy="490" r="4.5" fill="#ffffff"/><circle cx="735.0" cy="508" r="4.5" fill="#ffffff"/>
-<text x="722.0" y="540" text-anchor="middle" font-size="13.5" font-weight="700" fill="#ffffff">Graph</text>
-</g>
-<g opacity="0.55" filter="url(#shadow)">
-<rect x="250" y="568" width="96" height="96" rx="18" fill="url(#g2)"/>
-<rect x="251.5" y="569.5" width="93" height="48.0" rx="16" fill="#ffffff" fill-opacity="0.13"/>
-<line x1="285.0" y1="614" x2="298.0" y2="596" stroke="#ffffff" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/><line x1="298.0" y1="596" x2="311.0" y2="614" stroke="#ffffff" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/><line x1="285.0" y1="614" x2="311.0" y2="614" stroke="#ffffff" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/><circle cx="285.0" cy="614" r="4.5" fill="#ffffff"/><circle cx="298.0" cy="596" r="4.5" fill="#ffffff"/><circle cx="311.0" cy="614" r="4.5" fill="#ffffff"/>
-<text x="298.0" y="646" text-anchor="middle" font-size="13.5" font-weight="700" fill="#ffffff">Graph</text>
-</g>
-<g opacity="0.55" filter="url(#shadow)">
-<rect x="356" y="568" width="96" height="96" rx="18" fill="url(#g3)"/>
-<rect x="357.5" y="569.5" width="93" height="48.0" rx="16" fill="#ffffff" fill-opacity="0.13"/>
-<line x1="391.0" y1="616" x2="415.0" y2="597" stroke="#ffffff" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/><path d="M406.0,596 L416.0,596 L416.0,606" stroke="#ffffff" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/><circle cx="391.0" cy="616" r="3" fill="#ffffff"/>
-<text x="404.0" y="646" text-anchor="middle" font-size="13.5" font-weight="700" fill="#ffffff">Vector</text>
-</g>
-<g opacity="0.55" filter="url(#shadow)">
-<rect x="462" y="568" width="96" height="96" rx="18" fill="url(#g4)"/>
-<rect x="463.5" y="569.5" width="93" height="48.0" rx="16" fill="#ffffff" fill-opacity="0.13"/>
-<polyline points="494.0,614 502.0,608 509.0,612 516.0,600 526.0,596" stroke="#ffffff" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
-<text x="510.0" y="646" text-anchor="middle" font-size="13.5" font-weight="700" fill="#ffffff">History</text>
-</g>
-<g opacity="0.55" filter="url(#shadow)">
-<rect x="568" y="568" width="96" height="96" rx="18" fill="url(#g0)"/>
-<rect x="569.5" y="569.5" width="93" height="48.0" rx="16" fill="#ffffff" fill-opacity="0.13"/>
-<rect x="601.0" y="595" width="30" height="22" rx="3" stroke="#ffffff" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/><line x1="601.0" y1="603" x2="631.0" y2="603" stroke="#ffffff" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/><line x1="601.0" y1="610" x2="631.0" y2="610" stroke="#ffffff" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/><line x1="612.0" y1="595" x2="612.0" y2="617" stroke="#ffffff" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
-<text x="616.0" y="646" text-anchor="middle" font-size="13.5" font-weight="700" fill="#ffffff">Table</text>
-</g>
-<g opacity="1" filter="url(#shadow)">
-<rect x="674" y="568" width="96" height="96" rx="18" fill="url(#g1)"/>
-<rect x="675.5" y="569.5" width="93" height="48.0" rx="16" fill="#ffffff" fill-opacity="0.13"/>
-<text x="722.0" y="615" text-anchor="middle" font-size="27" font-weight="800" fill="#ffffff" font-family="Consolas, monospace">{ }</text>
-<text x="722.0" y="646" text-anchor="middle" font-size="13.5" font-weight="700" fill="#ffffff">JSON</text>
-</g>
-<g opacity="1" filter="url(#shadow)">
-<rect x="250" y="674" width="96" height="96" rx="18" fill="url(#g1)"/>
-<rect x="251.5" y="675.5" width="93" height="48.0" rx="16" fill="#ffffff" fill-opacity="0.13"/>
-<text x="298.0" y="721" text-anchor="middle" font-size="27" font-weight="800" fill="#ffffff" font-family="Consolas, monospace">{ }</text>
-<text x="298.0" y="752" text-anchor="middle" font-size="13.5" font-weight="700" fill="#ffffff">JSON</text>
-</g>
-<g opacity="0.55" filter="url(#shadow)">
-<rect x="356" y="674" width="96" height="96" rx="18" fill="url(#g2)"/>
-<rect x="357.5" y="675.5" width="93" height="48.0" rx="16" fill="#ffffff" fill-opacity="0.13"/>
-<line x1="391.0" y1="720" x2="404.0" y2="702" stroke="#ffffff" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/><line x1="404.0" y1="702" x2="417.0" y2="720" stroke="#ffffff" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/><line x1="391.0" y1="720" x2="417.0" y2="720" stroke="#ffffff" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/><circle cx="391.0" cy="720" r="4.5" fill="#ffffff"/><circle cx="404.0" cy="702" r="4.5" fill="#ffffff"/><circle cx="417.0" cy="720" r="4.5" fill="#ffffff"/>
-<text x="404.0" y="752" text-anchor="middle" font-size="13.5" font-weight="700" fill="#ffffff">Graph</text>
-</g>
-<g opacity="0.55" filter="url(#shadow)">
-<rect x="462" y="674" width="96" height="96" rx="18" fill="url(#g3)"/>
-<rect x="463.5" y="675.5" width="93" height="48.0" rx="16" fill="#ffffff" fill-opacity="0.13"/>
-<line x1="497.0" y1="722" x2="521.0" y2="703" stroke="#ffffff" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/><path d="M512.0,702 L522.0,702 L522.0,712" stroke="#ffffff" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/><circle cx="497.0" cy="722" r="3" fill="#ffffff"/>
-<text x="510.0" y="752" text-anchor="middle" font-size="13.5" font-weight="700" fill="#ffffff">Vector</text>
-</g>
-<g opacity="0.55" filter="url(#shadow)">
-<rect x="568" y="674" width="96" height="96" rx="18" fill="url(#g4)"/>
-<rect x="569.5" y="675.5" width="93" height="48.0" rx="16" fill="#ffffff" fill-opacity="0.13"/>
-<polyline points="600.0,720 608.0,714 615.0,718 622.0,706 632.0,702" stroke="#ffffff" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
-<text x="616.0" y="752" text-anchor="middle" font-size="13.5" font-weight="700" fill="#ffffff">History</text>
-</g>
-<g opacity="0.55" filter="url(#shadow)">
-<rect x="674" y="674" width="96" height="96" rx="18" fill="url(#g0)"/>
-<rect x="675.5" y="675.5" width="93" height="48.0" rx="16" fill="#ffffff" fill-opacity="0.13"/>
-<rect x="707.0" y="701" width="30" height="22" rx="3" stroke="#ffffff" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/><line x1="707.0" y1="709" x2="737.0" y2="709" stroke="#ffffff" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/><line x1="707.0" y1="716" x2="737.0" y2="716" stroke="#ffffff" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/><line x1="718.0" y1="701" x2="718.0" y2="723" stroke="#ffffff" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
-<text x="722.0" y="752" text-anchor="middle" font-size="13.5" font-weight="700" fill="#ffffff">Table</text>
-</g>
-<rect x="242" y="454" width="536" height="112" rx="24" fill="none" stroke="url(#rowGlow)" stroke-width="4" filter="url(#glow)"/>
-<rect x="351" y="245" width="106" height="106" rx="22" fill="none" stroke="url(#colGlow)" stroke-width="3.5" stroke-dasharray="9 6" filter="url(#glow)"/>
-<rect x="457" y="351" width="106" height="106" rx="22" fill="none" stroke="url(#colGlow)" stroke-width="3.5" stroke-dasharray="9 6" filter="url(#glow)"/>
-<rect x="563" y="457" width="106" height="106" rx="22" fill="none" stroke="url(#colGlow)" stroke-width="3.5" stroke-dasharray="9 6" filter="url(#glow)"/>
-<rect x="669" y="563" width="106" height="106" rx="22" fill="none" stroke="url(#colGlow)" stroke-width="3.5" stroke-dasharray="9 6" filter="url(#glow)"/>
-<rect x="245" y="669" width="106" height="106" rx="22" fill="none" stroke="url(#colGlow)" stroke-width="3.5" stroke-dasharray="9 6" filter="url(#glow)"/>
-<polyline points="404.0,298.0 510.0,404.0 616.0,510.0 722.0,616.0" fill="none" stroke="#00f2fe" stroke-width="2" stroke-opacity="0.5" stroke-dasharray="3 7"/>
-<text x="778" y="784" text-anchor="end" font-size="13" fill="#9fdcff" font-style="italic">…the JSON diagonal wraps around to lane 0</text>
-<path d="M782,510.0 C822,510.0 840,320 884,320" fill="none" stroke="#ffa751" stroke-width="3.5" marker-end="url(#arrowRow)" filter="url(#glow)"/>
-<rect x="890" y="250" width="560" height="330" rx="22" fill="url(#card)" stroke="#ffc05a" stroke-opacity="0.7" stroke-width="2" filter="url(#shadow)"/>
-<text x="918" y="294" font-size="22" font-weight="800" fill="#ffc05a" font-family="Consolas, monospace">row("customer/42")</text>
-<text x="918" y="320" font-size="14.5" fill="#d9dbff">Everything about one entity: 5 lanes, one request each,</text>
-<text x="918" y="339" font-size="14.5" fill="#d9dbff">assembled into one answer. Fast like a row store.</text>
-<rect x="918" y="352" width="88" height="28" rx="14" fill="url(#g0)"/>
-<text x="962" y="371" text-anchor="middle" font-size="13" font-weight="700" fill="#ffffff">Table</text>
-<text x="1020" y="371" font-size="14.5" fill="#ffffff" font-family="Consolas, monospace">plan: "pro" · balance: 120 · country: "BG"</text>
-<rect x="918" y="392" width="88" height="28" rx="14" fill="url(#g1)"/>
-<text x="962" y="411" text-anchor="middle" font-size="13" font-weight="700" fill="#ffffff">JSON</text>
-<text x="1020" y="411" font-size="14.5" fill="#ffffff" font-family="Consolas, monospace">ticket: { status: "open", items: [{ sku: "A7" }] }</text>
-<rect x="918" y="432" width="88" height="28" rx="14" fill="url(#g2)"/>
-<text x="962" y="451" text-anchor="middle" font-size="13" font-weight="700" fill="#ffffff">Graph</text>
-<text x="1020" y="451" font-size="14.5" fill="#ffffff" font-family="Consolas, monospace">bought → product/9 · referred → customer/7</text>
-<rect x="918" y="472" width="88" height="28" rx="14" fill="url(#g3)"/>
-<text x="962" y="491" text-anchor="middle" font-size="13" font-weight="700" fill="#ffffff">Vector</text>
-<text x="1020" y="491" font-size="14.5" fill="#ffffff" font-family="Consolas, monospace">embedding: [0.12, −0.40, 0.88, … 1536 dims]</text>
-<rect x="918" y="512" width="88" height="28" rx="14" fill="url(#g4)"/>
-<text x="962" y="531" text-anchor="middle" font-size="13" font-weight="700" fill="#ffffff">History</text>
-<text x="1020" y="531" font-size="14.5" fill="#ffffff" font-family="Consolas, monospace">usage: ▁▂▃▅▇ last 7 days · 14 changes</text>
-<path d="M298.0,776 C298.0,810 510,790 510,824" fill="none" stroke="#00f2fe" stroke-width="3.5" marker-end="url(#arrowCol)" filter="url(#glow)"/>
-<rect x="210" y="830" width="600" height="150" rx="22" fill="url(#card)" stroke="#38e1ff" stroke-opacity="0.7" stroke-width="2" filter="url(#shadow)"/>
-<text x="238" y="870" font-size="22" font-weight="800" fill="#38e1ff" font-family="Consolas, monospace">column("JSON")</text>
-<text x="460" y="870" font-size="14.5" fill="#d9dbff">One shape across all entities: every lane</text>
-<text x="460" y="889" font-size="14.5" fill="#d9dbff">reads its part in parallel. Fast like a column store.</text>
-<rect x="238" y="910" width="102" height="48" rx="12" fill="url(#g1)" opacity="0.95"/>
-<text x="289" y="930" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff">lane 0</text>
-<text x="289" y="948" text-anchor="middle" font-size="12" fill="#eaf4ff">ticket/301</text>
-<rect x="350" y="910" width="102" height="48" rx="12" fill="url(#g1)" opacity="0.95"/>
-<text x="401" y="930" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff">lane 1</text>
-<text x="401" y="948" text-anchor="middle" font-size="12" fill="#eaf4ff">agent/1</text>
-<rect x="462" y="910" width="102" height="48" rx="12" fill="url(#g1)" opacity="0.95"/>
-<text x="513" y="930" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff">lane 2</text>
-<text x="513" y="948" text-anchor="middle" font-size="12" fill="#eaf4ff">customer/7</text>
-<rect x="574" y="910" width="102" height="48" rx="12" fill="url(#g1)" opacity="0.95"/>
-<text x="625" y="930" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff">lane 3</text>
-<text x="625" y="948" text-anchor="middle" font-size="12" fill="#eaf4ff">customer/42</text>
-<rect x="686" y="910" width="102" height="48" rx="12" fill="url(#g1)" opacity="0.95"/>
-<text x="737" y="930" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff">lane 4</text>
-<text x="737" y="948" text-anchor="middle" font-size="12" fill="#eaf4ff">product/9</text>
-<rect x="890" y="620" width="560" height="360" rx="22" fill="url(#card)" stroke="#ffffff" stroke-opacity="0.25" stroke-width="1.5" filter="url(#shadow)"/>
-<text x="918" y="664" font-size="21" font-weight="800" fill="#ffffff">One copy, both directions</text>
-<text x="1190" y="704" text-anchor="middle" font-size="14" font-weight="700" fill="#ffc05a">row(…)</text>
-<text x="1290" y="704" text-anchor="middle" font-size="14" font-weight="700" fill="#38e1ff">column(…)</text>
-<text x="1390" y="704" text-anchor="middle" font-size="14" font-weight="700" fill="#e6e7ff">shapes</text>
-<text x="922" y="742" font-size="17" font-weight="700" fill="#ffffff">Row store</text>
-<text x="922" y="761" font-size="12.5" fill="#b9bce6">PostgreSQL</text>
-<circle cx="1190" cy="744" r="14" fill="#2ee59d99"/><path d="M1184,744 L1188.5,749 L1197,739" stroke="#ffffff" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
-<circle cx="1290" cy="744" r="14" fill="#ff5c7a99"/><path d="M1285,739 L1295,749 M1295,739 L1285,749" stroke="#ffffff" stroke-width="3" stroke-linecap="round"/>
-<text x="1390" y="750" text-anchor="middle" font-size="16" font-weight="800" fill="#e6e7ff">1</text>
-<text x="922" y="800" font-size="17" font-weight="700" fill="#ffffff">Column store</text>
-<text x="922" y="819" font-size="12.5" fill="#b9bce6">ClickHouse</text>
-<circle cx="1190" cy="802" r="14" fill="#ff5c7a99"/><path d="M1185,797 L1195,807 M1195,797 L1185,807" stroke="#ffffff" stroke-width="3" stroke-linecap="round"/>
-<circle cx="1290" cy="802" r="14" fill="#2ee59d99"/><path d="M1284,802 L1288.5,807 L1297,797" stroke="#ffffff" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
-<text x="1390" y="808" text-anchor="middle" font-size="16" font-weight="800" fill="#e6e7ff">1</text>
-<text x="922" y="858" font-size="17" font-weight="700" fill="#ffffff">Polyglot stack</text>
-<text x="922" y="877" font-size="12.5" fill="#b9bce6">5 databases + pipelines</text>
-<circle cx="1190" cy="860" r="14" fill="#2ee59d99"/><path d="M1184,860 L1188.5,865 L1197,855" stroke="#ffffff" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
-<circle cx="1290" cy="860" r="14" fill="#2ee59d99"/><path d="M1284,860 L1288.5,865 L1297,855" stroke="#ffffff" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
-<text x="1390" y="865" text-anchor="middle" font-size="13" fill="#ffb3c1">5, copied</text>
-<rect x="904" y="888" width="532" height="56" rx="16" fill="url(#g3)" opacity="0.35"/>
-<rect x="904" y="888" width="532" height="56" rx="16" fill="none" stroke="#b69cff" stroke-width="2"/>
-<text x="922" y="916" font-size="17" font-weight="800" fill="#ffffff">DiagonalDB</text>
-<text x="922" y="935" font-size="12.5" fill="#b9bce6">one store, one copy</text>
-<circle cx="1190" cy="918" r="14" fill="#2ee59d"/><path d="M1184,918 L1188.5,923 L1197,913" stroke="#ffffff" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
-<circle cx="1290" cy="918" r="14" fill="#2ee59d"/><path d="M1284,918 L1288.5,923 L1297,913" stroke="#ffffff" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
-<text x="1390" y="924" text-anchor="middle" font-size="16" font-weight="800" fill="#d9c9ff">5</text>
-<text x="1440" y="161" text-anchor="end" font-size="14" fill="#9ea2d8">cell (entity, lane) holds shape (lane − entity) mod 5 · Table falls on the diagonal</text>
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="890" viewBox="0 0 1440 890" font-family="Inter, Segoe UI, Helvetica Neue, Arial, sans-serif">
+<rect width="1440" height="890" fill="#ffffff"/>
+<rect x="0.5" y="0.5" width="1439" height="889" fill="none" stroke="#e2e8f0"/>
+<text x="56" y="70" font-size="13" font-weight="600" letter-spacing="1.6" fill="#64748b">DIAGONALDB · STORAGE PRINCIPLE</text>
+<text x="56" y="108" font-size="30" font-weight="600" fill="#0f172a">Store diagonally. Read by row or by column.</text>
+<text x="56" y="140" font-size="16" fill="#64748b">One physical copy. Each entity holds five shapes; shape s of entity r is stored on lane (r + s) mod 5.</text>
+<line x1="56" y1="166" x2="1384" y2="166" stroke="#e2e8f0"/>
+<text x="252.0" y="200" text-anchor="middle" font-size="12" font-weight="600" letter-spacing="0.8" fill="#64748b">LANE 0</text>
+<text x="362.0" y="200" text-anchor="middle" font-size="12" font-weight="600" letter-spacing="0.8" fill="#64748b">LANE 1</text>
+<text x="472.0" y="200" text-anchor="middle" font-size="12" font-weight="600" letter-spacing="0.8" fill="#64748b">LANE 2</text>
+<text x="582.0" y="200" text-anchor="middle" font-size="12" font-weight="600" letter-spacing="0.8" fill="#64748b">LANE 3</text>
+<text x="692.0" y="200" text-anchor="middle" font-size="12" font-weight="600" letter-spacing="0.8" fill="#64748b">LANE 4</text>
+<text x="184" y="249.0" text-anchor="end" font-size="13" font-family="JetBrains Mono, Consolas, monospace" fill="#64748b" font-weight="400">agent/1</text>
+<text x="184" y="317.0" text-anchor="end" font-size="13" font-family="JetBrains Mono, Consolas, monospace" fill="#64748b" font-weight="400">customer/7</text>
+<text x="184" y="385.0" text-anchor="end" font-size="13" font-family="JetBrains Mono, Consolas, monospace" fill="#0f172a" font-weight="600">customer/42</text>
+<text x="184" y="453.0" text-anchor="end" font-size="13" font-family="JetBrains Mono, Consolas, monospace" fill="#64748b" font-weight="400">product/9</text>
+<text x="184" y="521.0" text-anchor="end" font-size="13" font-family="JetBrains Mono, Consolas, monospace" fill="#64748b" font-weight="400">ticket/301</text>
+<rect x="200" y="214" width="104" height="62" rx="3" fill="#e8edf8"/>
+<rect x="200" y="214" width="3" height="62" fill="#1e3a8a"/>
+<text x="214" y="241" font-size="12" font-weight="600" letter-spacing="0.8" fill="#1e3a8a">TABLE</text>
+<text x="214" y="260" font-size="11" font-family="JetBrains Mono, Consolas, monospace" fill="#64748b">(0,0)</text>
+<rect x="310" y="214" width="104" height="62" rx="3" fill="#e6f3f1"/>
+<rect x="310" y="214" width="3" height="62" fill="#0f766e"/>
+<text x="324" y="241" font-size="12" font-weight="600" letter-spacing="0.8" fill="#0f766e">JSON</text>
+<text x="324" y="260" font-size="11" font-family="JetBrains Mono, Consolas, monospace" fill="#64748b">(0,1)</text>
+<rect x="420" y="214" width="104" height="62" rx="3" fill="#efe9fb"/>
+<rect x="420" y="214" width="3" height="62" fill="#6d28d9"/>
+<text x="434" y="241" font-size="12" font-weight="600" letter-spacing="0.8" fill="#6d28d9">GRAPH</text>
+<text x="434" y="260" font-size="11" font-family="JetBrains Mono, Consolas, monospace" fill="#64748b">(0,2)</text>
+<rect x="530" y="214" width="104" height="62" rx="3" fill="#f8e8ef"/>
+<rect x="530" y="214" width="3" height="62" fill="#9d174d"/>
+<text x="544" y="241" font-size="12" font-weight="600" letter-spacing="0.8" fill="#9d174d">VECTOR</text>
+<text x="544" y="260" font-size="11" font-family="JetBrains Mono, Consolas, monospace" fill="#64748b">(0,3)</text>
+<rect x="640" y="214" width="104" height="62" rx="3" fill="#f7eee3"/>
+<rect x="640" y="214" width="3" height="62" fill="#92400e"/>
+<text x="654" y="241" font-size="12" font-weight="600" letter-spacing="0.8" fill="#92400e">HISTORY</text>
+<text x="654" y="260" font-size="11" font-family="JetBrains Mono, Consolas, monospace" fill="#64748b">(0,4)</text>
+<rect x="200" y="282" width="104" height="62" rx="3" fill="#f7eee3"/>
+<rect x="200" y="282" width="3" height="62" fill="#92400e"/>
+<text x="214" y="309" font-size="12" font-weight="600" letter-spacing="0.8" fill="#92400e">HISTORY</text>
+<text x="214" y="328" font-size="11" font-family="JetBrains Mono, Consolas, monospace" fill="#64748b">(1,0)</text>
+<rect x="310" y="282" width="104" height="62" rx="3" fill="#e8edf8"/>
+<rect x="310" y="282" width="3" height="62" fill="#1e3a8a"/>
+<text x="324" y="309" font-size="12" font-weight="600" letter-spacing="0.8" fill="#1e3a8a">TABLE</text>
+<text x="324" y="328" font-size="11" font-family="JetBrains Mono, Consolas, monospace" fill="#64748b">(1,1)</text>
+<rect x="420" y="282" width="104" height="62" rx="3" fill="#e6f3f1"/>
+<rect x="420" y="282" width="3" height="62" fill="#0f766e"/>
+<text x="434" y="309" font-size="12" font-weight="600" letter-spacing="0.8" fill="#0f766e">JSON</text>
+<text x="434" y="328" font-size="11" font-family="JetBrains Mono, Consolas, monospace" fill="#64748b">(1,2)</text>
+<rect x="530" y="282" width="104" height="62" rx="3" fill="#efe9fb"/>
+<rect x="530" y="282" width="3" height="62" fill="#6d28d9"/>
+<text x="544" y="309" font-size="12" font-weight="600" letter-spacing="0.8" fill="#6d28d9">GRAPH</text>
+<text x="544" y="328" font-size="11" font-family="JetBrains Mono, Consolas, monospace" fill="#64748b">(1,3)</text>
+<rect x="640" y="282" width="104" height="62" rx="3" fill="#f8e8ef"/>
+<rect x="640" y="282" width="3" height="62" fill="#9d174d"/>
+<text x="654" y="309" font-size="12" font-weight="600" letter-spacing="0.8" fill="#9d174d">VECTOR</text>
+<text x="654" y="328" font-size="11" font-family="JetBrains Mono, Consolas, monospace" fill="#64748b">(1,4)</text>
+<rect x="200" y="350" width="104" height="62" rx="3" fill="#f8e8ef"/>
+<rect x="200" y="350" width="3" height="62" fill="#9d174d"/>
+<text x="214" y="377" font-size="12" font-weight="600" letter-spacing="0.8" fill="#9d174d">VECTOR</text>
+<text x="214" y="396" font-size="11" font-family="JetBrains Mono, Consolas, monospace" fill="#64748b">(2,0)</text>
+<rect x="310" y="350" width="104" height="62" rx="3" fill="#f7eee3"/>
+<rect x="310" y="350" width="3" height="62" fill="#92400e"/>
+<text x="324" y="377" font-size="12" font-weight="600" letter-spacing="0.8" fill="#92400e">HISTORY</text>
+<text x="324" y="396" font-size="11" font-family="JetBrains Mono, Consolas, monospace" fill="#64748b">(2,1)</text>
+<rect x="420" y="350" width="104" height="62" rx="3" fill="#e8edf8"/>
+<rect x="420" y="350" width="3" height="62" fill="#1e3a8a"/>
+<text x="434" y="377" font-size="12" font-weight="600" letter-spacing="0.8" fill="#1e3a8a">TABLE</text>
+<text x="434" y="396" font-size="11" font-family="JetBrains Mono, Consolas, monospace" fill="#64748b">(2,2)</text>
+<rect x="530" y="350" width="104" height="62" rx="3" fill="#e6f3f1"/>
+<rect x="530" y="350" width="3" height="62" fill="#0f766e"/>
+<text x="544" y="377" font-size="12" font-weight="600" letter-spacing="0.8" fill="#0f766e">JSON</text>
+<text x="544" y="396" font-size="11" font-family="JetBrains Mono, Consolas, monospace" fill="#64748b">(2,3)</text>
+<rect x="640" y="350" width="104" height="62" rx="3" fill="#efe9fb"/>
+<rect x="640" y="350" width="3" height="62" fill="#6d28d9"/>
+<text x="654" y="377" font-size="12" font-weight="600" letter-spacing="0.8" fill="#6d28d9">GRAPH</text>
+<text x="654" y="396" font-size="11" font-family="JetBrains Mono, Consolas, monospace" fill="#64748b">(2,4)</text>
+<rect x="200" y="418" width="104" height="62" rx="3" fill="#efe9fb"/>
+<rect x="200" y="418" width="3" height="62" fill="#6d28d9"/>
+<text x="214" y="445" font-size="12" font-weight="600" letter-spacing="0.8" fill="#6d28d9">GRAPH</text>
+<text x="214" y="464" font-size="11" font-family="JetBrains Mono, Consolas, monospace" fill="#64748b">(3,0)</text>
+<rect x="310" y="418" width="104" height="62" rx="3" fill="#f8e8ef"/>
+<rect x="310" y="418" width="3" height="62" fill="#9d174d"/>
+<text x="324" y="445" font-size="12" font-weight="600" letter-spacing="0.8" fill="#9d174d">VECTOR</text>
+<text x="324" y="464" font-size="11" font-family="JetBrains Mono, Consolas, monospace" fill="#64748b">(3,1)</text>
+<rect x="420" y="418" width="104" height="62" rx="3" fill="#f7eee3"/>
+<rect x="420" y="418" width="3" height="62" fill="#92400e"/>
+<text x="434" y="445" font-size="12" font-weight="600" letter-spacing="0.8" fill="#92400e">HISTORY</text>
+<text x="434" y="464" font-size="11" font-family="JetBrains Mono, Consolas, monospace" fill="#64748b">(3,2)</text>
+<rect x="530" y="418" width="104" height="62" rx="3" fill="#e8edf8"/>
+<rect x="530" y="418" width="3" height="62" fill="#1e3a8a"/>
+<text x="544" y="445" font-size="12" font-weight="600" letter-spacing="0.8" fill="#1e3a8a">TABLE</text>
+<text x="544" y="464" font-size="11" font-family="JetBrains Mono, Consolas, monospace" fill="#64748b">(3,3)</text>
+<rect x="640" y="418" width="104" height="62" rx="3" fill="#e6f3f1"/>
+<rect x="640" y="418" width="3" height="62" fill="#0f766e"/>
+<text x="654" y="445" font-size="12" font-weight="600" letter-spacing="0.8" fill="#0f766e">JSON</text>
+<text x="654" y="464" font-size="11" font-family="JetBrains Mono, Consolas, monospace" fill="#64748b">(3,4)</text>
+<rect x="200" y="486" width="104" height="62" rx="3" fill="#e6f3f1"/>
+<rect x="200" y="486" width="3" height="62" fill="#0f766e"/>
+<text x="214" y="513" font-size="12" font-weight="600" letter-spacing="0.8" fill="#0f766e">JSON</text>
+<text x="214" y="532" font-size="11" font-family="JetBrains Mono, Consolas, monospace" fill="#64748b">(4,0)</text>
+<rect x="310" y="486" width="104" height="62" rx="3" fill="#efe9fb"/>
+<rect x="310" y="486" width="3" height="62" fill="#6d28d9"/>
+<text x="324" y="513" font-size="12" font-weight="600" letter-spacing="0.8" fill="#6d28d9">GRAPH</text>
+<text x="324" y="532" font-size="11" font-family="JetBrains Mono, Consolas, monospace" fill="#64748b">(4,1)</text>
+<rect x="420" y="486" width="104" height="62" rx="3" fill="#f8e8ef"/>
+<rect x="420" y="486" width="3" height="62" fill="#9d174d"/>
+<text x="434" y="513" font-size="12" font-weight="600" letter-spacing="0.8" fill="#9d174d">VECTOR</text>
+<text x="434" y="532" font-size="11" font-family="JetBrains Mono, Consolas, monospace" fill="#64748b">(4,2)</text>
+<rect x="530" y="486" width="104" height="62" rx="3" fill="#f7eee3"/>
+<rect x="530" y="486" width="3" height="62" fill="#92400e"/>
+<text x="544" y="513" font-size="12" font-weight="600" letter-spacing="0.8" fill="#92400e">HISTORY</text>
+<text x="544" y="532" font-size="11" font-family="JetBrains Mono, Consolas, monospace" fill="#64748b">(4,3)</text>
+<rect x="640" y="486" width="104" height="62" rx="3" fill="#e8edf8"/>
+<rect x="640" y="486" width="3" height="62" fill="#1e3a8a"/>
+<text x="654" y="513" font-size="12" font-weight="600" letter-spacing="0.8" fill="#1e3a8a">TABLE</text>
+<text x="654" y="532" font-size="11" font-family="JetBrains Mono, Consolas, monospace" fill="#64748b">(4,4)</text>
+<line x1="186" y1="206" x2="758" y2="556" stroke="#0f172a" stroke-opacity="0.18" stroke-width="1" stroke-dasharray="4 4"/>
+<rect x="195" y="345" width="554" height="72" rx="5" fill="none" stroke="#b45309" stroke-width="2"/>
+<rect x="307" y="211" width="110" height="68" rx="4" fill="none" stroke="#0369a1" stroke-width="2" stroke-dasharray="5 3"/>
+<rect x="417" y="279" width="110" height="68" rx="4" fill="none" stroke="#0369a1" stroke-width="2" stroke-dasharray="5 3"/>
+<rect x="527" y="347" width="110" height="68" rx="4" fill="none" stroke="#0369a1" stroke-width="2" stroke-dasharray="5 3"/>
+<rect x="637" y="415" width="110" height="68" rx="4" fill="none" stroke="#0369a1" stroke-width="2" stroke-dasharray="5 3"/>
+<rect x="197" y="483" width="110" height="68" rx="4" fill="none" stroke="#0369a1" stroke-width="2" stroke-dasharray="5 3"/>
+<text x="200" y="572" font-size="12" fill="#64748b"><tspan fill="#b45309" font-weight="600">━ row</tspan>   one entity, all shapes, adjacent lanes      <tspan fill="#0369a1" font-weight="600">┅ column</tspan>   one shape, all entities, every lane (wraps at lane 4 → 0)</text>
+<rect x="840" y="184" width="544" height="246" rx="6" fill="#ffffff" stroke="#e2e8f0"/>
+<rect x="840" y="184" width="544" height="3" rx="1.5" fill="#b45309"/>
+<text x="864" y="224" font-size="17" font-weight="600" fill="#0f172a" font-family="JetBrains Mono, Consolas, monospace">row("customer/42")</text>
+<text x="864" y="248" font-size="13.5" fill="#64748b">Everything about one entity, assembled from 5 lanes. Like a row store.</text>
+<rect x="864" y="270" width="3" height="14" fill="#1e3a8a"/>
+<text x="874" y="281" font-size="11.5" font-weight="600" letter-spacing="0.6" fill="#1e3a8a">TABLE</text>
+<text x="960" y="281" font-size="12.5" fill="#0f172a" font-family="JetBrains Mono, Consolas, monospace">plan "pro", balance 120</text>
+<rect x="864" y="296" width="3" height="14" fill="#0f766e"/>
+<text x="874" y="307" font-size="11.5" font-weight="600" letter-spacing="0.6" fill="#0f766e">JSON</text>
+<text x="960" y="307" font-size="12.5" fill="#0f172a" font-family="JetBrains Mono, Consolas, monospace">ticket {status "open", items [...]}</text>
+<rect x="864" y="322" width="3" height="14" fill="#6d28d9"/>
+<text x="874" y="333" font-size="11.5" font-weight="600" letter-spacing="0.6" fill="#6d28d9">GRAPH</text>
+<text x="960" y="333" font-size="12.5" fill="#0f172a" font-family="JetBrains Mono, Consolas, monospace">bought → product/9</text>
+<rect x="864" y="348" width="3" height="14" fill="#9d174d"/>
+<text x="874" y="359" font-size="11.5" font-weight="600" letter-spacing="0.6" fill="#9d174d">VECTOR</text>
+<text x="960" y="359" font-size="12.5" fill="#0f172a" font-family="JetBrains Mono, Consolas, monospace">embedding [0.12, -0.40, ...]</text>
+<rect x="864" y="374" width="3" height="14" fill="#92400e"/>
+<text x="874" y="385" font-size="11.5" font-weight="600" letter-spacing="0.6" fill="#92400e">HISTORY</text>
+<text x="960" y="385" font-size="12.5" fill="#0f172a" font-family="JetBrains Mono, Consolas, monospace">usage, last 7 days</text>
+<rect x="840" y="446" width="544" height="170" rx="6" fill="#ffffff" stroke="#e2e8f0"/>
+<rect x="840" y="446" width="544" height="3" rx="1.5" fill="#0369a1"/>
+<text x="864" y="486" font-size="17" font-weight="600" fill="#0f172a" font-family="JetBrains Mono, Consolas, monospace">column("JSON")</text>
+<text x="864" y="510" font-size="13.5" fill="#64748b">One shape across all entities; every lane scans in parallel. Like a column store.</text>
+<text x="874" y="543" font-size="11.5" font-weight="600" letter-spacing="0.6" fill="#64748b">LANE 0..4</text>
+<text x="960" y="543" font-size="12.5" fill="#0f172a" font-family="JetBrains Mono, Consolas, monospace">ticket/301 · agent/1 · customer/7 ·</text>
+<text x="874" y="569" font-size="11.5" font-weight="600" letter-spacing="0.6" fill="#64748b"></text>
+<text x="960" y="569" font-size="12.5" fill="#0f172a" font-family="JetBrains Mono, Consolas, monospace">customer/42 · product/9</text>
+<text x="874" y="595" font-size="11.5" font-weight="600" letter-spacing="0.6" fill="#64748b">COST</text>
+<text x="960" y="595" font-size="12.5" fill="#0f172a" font-family="JetBrains Mono, Consolas, monospace">5 lanes busy, 5 equal shares</text>
+<line x1="56" y1="638" x2="1384" y2="638" stroke="#e2e8f0"/>
+<text x="56" y="672" font-size="12" font-weight="600" letter-spacing="0.8" fill="#64748b">SYSTEM</text>
+<text x="420" y="672" font-size="12" font-weight="600" letter-spacing="0.8" fill="#64748b">ROW READS</text>
+<text x="600" y="672" font-size="12" font-weight="600" letter-spacing="0.8" fill="#64748b">COLUMN READS</text>
+<text x="790" y="672" font-size="12" font-weight="600" letter-spacing="0.8" fill="#64748b">SHAPES</text>
+<text x="950" y="672" font-size="12" font-weight="600" letter-spacing="0.8" fill="#64748b">COPIES OF THE DATA</text>
+<line x1="56" y1="690" x2="1384" y2="690" stroke="#e2e8f0"/>
+<text x="56" y="714" font-size="14" font-weight="400" fill="#0f172a">Row store (PostgreSQL)</text>
+<text x="420" y="714" font-size="14" font-weight="400" fill="#15803d">fast</text>
+<text x="600" y="714" font-size="14" font-weight="400" fill="#b91c1c">slow</text>
+<text x="790" y="714" font-size="14" font-weight="400" fill="#0f172a">1</text>
+<text x="950" y="714" font-size="14" font-weight="400" fill="#0f172a">1</text>
+<line x1="56" y1="730" x2="1384" y2="730" stroke="#e2e8f0"/>
+<text x="56" y="754" font-size="14" font-weight="400" fill="#0f172a">Column store (ClickHouse)</text>
+<text x="420" y="754" font-size="14" font-weight="400" fill="#b91c1c">slow</text>
+<text x="600" y="754" font-size="14" font-weight="400" fill="#15803d">fast</text>
+<text x="790" y="754" font-size="14" font-weight="400" fill="#0f172a">1</text>
+<text x="950" y="754" font-size="14" font-weight="400" fill="#0f172a">1</text>
+<line x1="56" y1="770" x2="1384" y2="770" stroke="#e2e8f0"/>
+<text x="56" y="794" font-size="14" font-weight="400" fill="#0f172a">Polyglot stack (5 systems + pipelines)</text>
+<text x="420" y="794" font-size="14" font-weight="400" fill="#15803d">fast</text>
+<text x="600" y="794" font-size="14" font-weight="400" fill="#15803d">fast</text>
+<text x="790" y="794" font-size="14" font-weight="400" fill="#0f172a">5</text>
+<text x="950" y="794" font-size="14" font-weight="400" fill="#0f172a">several, kept in sync</text>
+<rect x="44" y="810" width="1352" height="38" fill="#f1f5f9"/>
+<line x1="56" y1="810" x2="1384" y2="810" stroke="#e2e8f0"/>
+<text x="56" y="834" font-size="14" font-weight="600" fill="#0f172a">DiagonalDB</text>
+<text x="420" y="834" font-size="14" font-weight="600" fill="#15803d">fast</text>
+<text x="600" y="834" font-size="14" font-weight="600" fill="#15803d">fast</text>
+<text x="790" y="834" font-size="14" font-weight="600" fill="#0f172a">5</text>
+<text x="950" y="834" font-size="14" font-weight="600" fill="#0f172a">1</text>
+<line x1="56" y1="850" x2="1384" y2="850" stroke="#e2e8f0"/>
 </svg>
