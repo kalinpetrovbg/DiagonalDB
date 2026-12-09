@@ -153,7 +153,12 @@ impl fmt::Display for Key {
 /// Maps entity names to row ids and keys to column ids, both ways.
 #[derive(Default)]
 pub struct Catalog {
-    names: Vec<String>,
+    /// All entity names back to back. Reading many names in row order (a
+    /// column read returns them) then walks memory sequentially, however
+    /// the names were allocated over the life of the process.
+    names: String,
+    /// `ends[row]` is where the name of `row` ends in `names`.
+    ends: Vec<usize>,
     rows: HashMap<String, RowId>,
     keys: Vec<Key>,
     shapes: Vec<Shape>,
@@ -166,7 +171,9 @@ impl Catalog {
     }
 
     pub fn name(&self, row: RowId) -> &str {
-        &self.names[row as usize]
+        let r = row as usize;
+        let start = if r == 0 { 0 } else { self.ends[r - 1] };
+        &self.names[start..self.ends[r]]
     }
 
     pub fn col(&self, key: &Key) -> Option<ColumnId> {
@@ -182,7 +189,7 @@ impl Catalog {
     }
 
     pub fn rows_len(&self) -> usize {
-        self.names.len()
+        self.ends.len()
     }
 
     pub fn keys_len(&self) -> usize {
@@ -190,9 +197,10 @@ impl Catalog {
     }
 
     pub fn add_row(&mut self, name: &str) -> RowId {
-        let id = RowId::try_from(self.names.len()).expect("more than 2^32 entities");
+        let id = RowId::try_from(self.ends.len()).expect("more than 2^32 entities");
         self.rows.insert(name.to_string(), id);
-        self.names.push(name.to_string());
+        self.names.push_str(name);
+        self.ends.push(self.names.len());
         id
     }
 
@@ -208,9 +216,9 @@ impl Catalog {
     /// already has (logged before a seal that did not truncate the log) are
     /// accepted if they agree.
     pub fn restore_row(&mut self, id: RowId, name: &str) -> Result<()> {
-        let n = self.names.len();
+        let n = self.ends.len();
         match (id as usize).cmp(&n) {
-            std::cmp::Ordering::Less if self.names[id as usize] == name => Ok(()),
+            std::cmp::Ordering::Less if self.name(id) == name => Ok(()),
             std::cmp::Ordering::Equal => {
                 self.add_row(name);
                 Ok(())
@@ -233,9 +241,9 @@ impl Catalog {
 
     pub fn encode(&self) -> Vec<u8> {
         let mut buf = b"DGC1".to_vec();
-        put_varint(&mut buf, self.names.len() as u64);
-        for name in &self.names {
-            put_str(&mut buf, name);
+        put_varint(&mut buf, self.ends.len() as u64);
+        for row in 0..self.ends.len() {
+            put_str(&mut buf, self.name(row as RowId));
         }
         put_varint(&mut buf, self.keys.len() as u64);
         for key in &self.keys {

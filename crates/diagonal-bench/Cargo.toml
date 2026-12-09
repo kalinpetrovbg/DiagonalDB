@@ -10,3 +10,8 @@ publish = false
 [dependencies]
 diagonal-core = { path = "../diagonal-core" }
 diagonal-store = { path = "../diagonal-store" }
+postgres = { version = "0.19", optional = true }
+
+[features]
+# The Phase 1c comparison with PostgreSQL: `-- postgres`.
+postgres = ["dep:postgres"]
