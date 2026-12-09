@@ -1,6 +1,6 @@
 # Diagonal storage: the idea behind DiagonalDB
 
-*Author: Kalin Petrov · First written: 2026-12-09 · Status: research (Phase 0 done, Phase 0b next)*
+*Author: Kalin Petrov · First written: 2026-12-09 · Status: research (Phases 0 and 0b done, Phase 0c next)*
 
 ## 1. The question
 
@@ -101,6 +101,20 @@ Rows, columns and diagonals stop being different databases and become
 **points on one dial**. One storage engine covers OLTP, OLAP and everything
 in between.
 
+**Phase 0b measured the dial** ([phase0b-results.md](phase0b-results.md)):
+
+- column scans are identical for every `k`;
+- at light load a wider band reads a row faster: 2.6× in memory, 7.8× on
+  NVMe-like lanes, 1.5× with 4 KB cells;
+- at heavy load a narrower band gives more throughput, because each extra
+  lane is an extra request;
+- on seek-bound lanes (NVMe model) the pure diagonal beat the sharded column
+  store at every load, on throughput and p99. This still has to be confirmed
+  on real disks.
+
+No fixed `k` wins everywhere, so the engine should **choose `k` itself**, per
+table or per segment, from the observed load and the storage underneath.
+
 ## 5. Why this is "AI agent-first"
 
 1. **Agents create mixed workloads.** An agent asks "everything about
@@ -124,7 +138,8 @@ in between.
 | Phase | Goal | Success criterion |
 |---|---|---|
 | 0 ✅ | Prototype and measure the pure diagonal | Done: scans and balance confirmed, fan-out identified as the cost |
-| 0b | Banded diagonal with tunable `k` | Some `k` beats sharded-columnar on mixed workloads in throughput or p99 |
+| 0b ✅ | Banded diagonal with tunable `k` | Done: `k` trades light-load latency against heavy-load throughput; diagonal wins on seek-bound lanes (simulated) |
+| 0c | Real storage lanes (files, direct I/O, many reads in flight) | Confirm or reject the seek-bound win on real disks |
 | 1 | On-disk format: tiles, lanes, column segments, compression | Persisted data survives restart, compression ratio close to columnar |
 | 2 | Engine: write-ahead log, memtable flushed into diagonal tiles, parallel reads | Sustained writes plus reads in one process |
 | 3 | SQL subset (`SELECT`, `WHERE`, `GROUP BY`) with a lane-aware planner | Run standard benchmarks (TPC-H subset, YCSB, CH-benCHmark) |

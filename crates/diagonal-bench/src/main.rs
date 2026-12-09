@@ -4,6 +4,8 @@
 //! cargo run --release -p diagonal-bench            # simulator + real executor
 //! cargo run --release -p diagonal-bench -- sim     # simulator only
 //! cargo run --release -p diagonal-bench -- real    # real executor only
+//! cargo run --release -p diagonal-bench -- bands   # banded diagonal, simulator
+//! cargo run --release -p diagonal-bench -- bands-real # banded diagonal, real executor
 //! cargo run --release -p diagonal-bench -- --quick # smaller runs
 //! ```
 //!
@@ -87,8 +89,8 @@ fn dur(us: f64) -> String {
     }
 }
 
-fn header() {
-    let names: Vec<&str> = LayoutKind::ALL.iter().map(|k| k.name()).collect();
+fn header(kinds: &[LayoutKind]) {
+    let names: Vec<String> = kinds.iter().map(|k| k.name()).collect();
     println!("| workload | {} |", names.join(" | "));
     println!("|---|{}", "---|".repeat(names.len()));
 }
@@ -105,7 +107,7 @@ fn run_sim(scale: usize) {
     );
     for cost in &COST_MODELS {
         println!("### {}\n", cost.name);
-        header();
+        header(&LayoutKind::ALL);
         for (wl, count) in workloads(scale) {
             let ops = generate(wl, shape, count, 42);
             let cells: Vec<String> = LayoutKind::ALL
@@ -158,7 +160,7 @@ fn run_sim(scale: usize) {
     println!();
 }
 
-fn run_real(scale: usize) {
+fn run_real(kinds: &[LayoutKind], wls: Vec<(Workload, usize)>) {
     let shape = Shape::new(1 << 20, 16, 8).unwrap();
     let clients = 16;
     let cores = std::thread::available_parallelism()
@@ -173,10 +175,9 @@ fn run_real(scale: usize) {
         shape.rows * shape.cols * 8 / (1 << 20),
         shape.lanes
     );
-    let wls = workloads(scale);
     let mut results: Vec<Vec<String>> = vec![Vec::new(); wls.len()];
     let mut checksums: Vec<Vec<u64>> = vec![Vec::new(); wls.len()];
-    for kind in LayoutKind::ALL {
+    for &kind in kinds {
         let table = Arc::new(Table::build(kind, shape, |r, c| {
             (r as u64).wrapping_mul(31).wrapping_add(c as u64)
         }));
@@ -194,7 +195,7 @@ fn run_real(scale: usize) {
             checksums[i].push(r.checksum);
         }
     }
-    header();
+    header(kinds);
     for (i, (wl, _)) in wls.iter().enumerate() {
         println!("| {} | {} |", wl.name(), results[i].join(" | "));
     }
@@ -205,20 +206,103 @@ fn run_real(scale: usize) {
     );
 }
 
+/// Layouts compared in the banded-diagonal experiment: the row store for
+/// reference, then the dial from k = 1 (sharded column store) to k = lanes
+/// (pure diagonal).
+fn band_kinds(lanes: usize) -> Vec<LayoutKind> {
+    let mut v = vec![LayoutKind::RowPartitioned];
+    v.extend(
+        (1..=lanes)
+            .filter(|k| lanes.is_multiple_of(*k))
+            .map(LayoutKind::Banded),
+    );
+    v
+}
+
+fn run_bands(scale: usize) {
+    let shape = Shape::new(1 << 20, 16, 8).unwrap();
+    let kinds = band_kinds(shape.lanes);
+    let wls = [
+        (Workload::PointZipf, 100_000 / scale),
+        (Workload::ScanUniform, 2_000 / scale),
+        (
+            Workload::Mixed {
+                scan_fraction: 0.01,
+            },
+            100_000 / scale,
+        ),
+        (
+            Workload::Mixed {
+                scan_fraction: 0.001,
+            },
+            100_000 / scale,
+        ),
+    ];
+    println!("## Banded diagonal: sweeping the band width k\n");
+    println!(
+        "{} rows × {} columns over {} lanes. `banded k=1` is the sharded column store, \
+         `banded k={}` the pure diagonal. Each cell: throughput · p99 latency \
+         (of point reads where present, otherwise of scans). \
+         Light load = 1 client (latency matters), heavy load = 32 clients (throughput matters).\n",
+        shape.rows, shape.cols, shape.lanes, shape.lanes
+    );
+    for cost in &COST_MODELS {
+        println!("### {}\n", cost.name);
+        header(&kinds);
+        for (wl, count) in wls {
+            let ops = generate(wl, shape, count, 42);
+            for (load, clients) in [("light", 1), ("heavy", 32)] {
+                let ops = if clients == 1 {
+                    &ops[..ops.len().min(20_000)]
+                } else {
+                    &ops[..]
+                };
+                let cells: Vec<String> = kinds
+                    .iter()
+                    .map(|&kind| {
+                        let r = sim::simulate(kind, shape, cost, clients, ops);
+                        let p99 = if r.point_p99_us.is_nan() {
+                            r.scan_p99_us
+                        } else {
+                            r.point_p99_us
+                        };
+                        format!("{} · p99 {}", rate(r.ops_per_sec), dur(p99))
+                    })
+                    .collect();
+                println!("| {}, {load} load | {} |", wl.name(), cells.join(" | "));
+            }
+        }
+        println!();
+    }
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let scale = if args.iter().any(|a| a == "--quick") {
-        10
-    } else {
-        1
-    };
-    let only_sim = args.iter().any(|a| a == "sim");
-    let only_real = args.iter().any(|a| a == "real");
-    println!("# DiagonalDB phase 0 results\n");
-    if !only_real {
+    let has = |s: &str| args.iter().any(|a| a == s);
+    let scale = if has("--quick") { 10 } else { 1 };
+    let any_mode = has("sim") || has("real") || has("bands") || has("bands-real");
+    if !any_mode || has("sim") {
+        println!("# DiagonalDB phase 0 results\n");
         run_sim(scale);
     }
-    if !only_sim {
-        run_real(scale);
+    if !any_mode || has("real") {
+        run_real(&LayoutKind::ALL, workloads(scale));
+    }
+    if !any_mode || has("bands") {
+        run_bands(scale);
+    }
+    if !any_mode || has("bands-real") {
+        let kinds = band_kinds(8);
+        let wls = vec![
+            (Workload::PointZipf, 200_000 / scale),
+            (Workload::ScanUniform, 2_000 / scale),
+            (
+                Workload::Mixed {
+                    scan_fraction: 0.01,
+                },
+                100_000 / scale,
+            ),
+        ];
+        run_real(&kinds, wls);
     }
 }

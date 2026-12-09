@@ -27,6 +27,13 @@
 //! landing on one. Inside a lane the cells are grouped by column, so a column
 //! scan stays a contiguous, compressible read, exactly as in a column store.
 //!
+//! ## The banded diagonal: one dial from columns to diagonals
+//!
+//! `Banded(k)` puts cell `(r, c)` on lane `(r + (c % k) * (lanes / k)) % lanes`,
+//! so a row spans exactly `k` lanes while a column still spans all of them.
+//! `Banded(1)` is `ColumnarPartitioned` and `Banded(lanes)` is `Diagonal`;
+//! all three share one implementation here.
+//!
 //! Addressing is pure arithmetic: no index is needed to find a cell.
 
 use std::fmt;
@@ -42,6 +49,8 @@ pub enum LayoutKind {
     ColumnPerLane,
     /// DiagonalDB: cell `(r, c)` lives on lane `(r + c) % lanes`, columnar inside a lane.
     Diagonal,
+    /// DiagonalDB banded diagonal: a row spans `k` lanes (`k` divides `lanes`), columnar inside a lane.
+    Banded(usize),
 }
 
 impl LayoutKind {
@@ -52,19 +61,43 @@ impl LayoutKind {
         LayoutKind::Diagonal,
     ];
 
-    pub fn name(self) -> &'static str {
+    pub fn name(self) -> String {
+        self.to_string()
+    }
+
+    /// Band width `k` for the layouts of the banded family, `None` for the others.
+    pub fn band(self, lanes: usize) -> Option<usize> {
         match self {
-            LayoutKind::RowPartitioned => "row-partitioned",
-            LayoutKind::ColumnarPartitioned => "columnar-partitioned",
-            LayoutKind::ColumnPerLane => "column-per-lane",
-            LayoutKind::Diagonal => "diagonal",
+            LayoutKind::ColumnarPartitioned => Some(1),
+            LayoutKind::Diagonal => Some(lanes),
+            LayoutKind::Banded(k) => Some(k),
+            LayoutKind::RowPartitioned | LayoutKind::ColumnPerLane => None,
         }
+    }
+
+    /// Checks that this layout can be used with `shape`.
+    pub fn validate(self, shape: Shape) -> Result<(), ShapeError> {
+        if let LayoutKind::Banded(k) = self {
+            if k == 0 || k > shape.lanes || !shape.lanes.is_multiple_of(k) {
+                return Err(ShapeError::InvalidBand {
+                    band: k,
+                    lanes: shape.lanes,
+                });
+            }
+        }
+        Ok(())
     }
 }
 
 impl fmt::Display for LayoutKind {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.name())
+        match self {
+            LayoutKind::RowPartitioned => f.write_str("row-partitioned"),
+            LayoutKind::ColumnarPartitioned => f.write_str("columnar-partitioned"),
+            LayoutKind::ColumnPerLane => f.write_str("column-per-lane"),
+            LayoutKind::Diagonal => f.write_str("diagonal"),
+            LayoutKind::Banded(k) => write!(f, "banded k={k}"),
+        }
     }
 }
 
@@ -80,6 +113,7 @@ pub struct Shape {
 pub enum ShapeError {
     Empty,
     RowsNotMultipleOfLanes { rows: usize, lanes: usize },
+    InvalidBand { band: usize, lanes: usize },
 }
 
 impl fmt::Display for ShapeError {
@@ -88,6 +122,12 @@ impl fmt::Display for ShapeError {
             ShapeError::Empty => f.write_str("rows, cols and lanes must all be greater than zero"),
             ShapeError::RowsNotMultipleOfLanes { rows, lanes } => {
                 write!(f, "rows ({rows}) must be a multiple of lanes ({lanes})")
+            }
+            ShapeError::InvalidBand { band, lanes } => {
+                write!(
+                    f,
+                    "band width ({band}) must be between 1 and lanes ({lanes}) and divide it"
+                )
             }
         }
     }
@@ -139,9 +179,17 @@ fn strided_count(cols: usize, lanes: usize, first: usize) -> usize {
     }
 }
 
-/// First column of row `r` stored on `lane` in the diagonal layout.
-fn diagonal_first_col(shape: Shape, lane: usize, r: usize) -> usize {
-    (lane + shape.lanes - r % shape.lanes) % shape.lanes
+/// Lane of cell `(r, c)` in the banded family with band width `k`.
+fn band_lane(n: usize, k: usize, r: usize, c: usize) -> usize {
+    (r + (c % k) * (n / k)) % n
+}
+
+/// In the banded family with width `k`, the residue `j` (columns `j, j + k, ...`)
+/// of row `r` that lives on `lane`, or `None` if row `r` has no cell there.
+fn band_residue(n: usize, k: usize, lane: usize, r: usize) -> Option<usize> {
+    let step = n / k;
+    let d = (lane + n - r % n) % n;
+    d.is_multiple_of(step).then_some(d / step)
 }
 
 /// Where cell `(r, c)` is stored.
@@ -149,23 +197,22 @@ pub fn place(kind: LayoutKind, shape: Shape, r: usize, c: usize) -> Placement {
     debug_assert!(r < shape.rows && c < shape.cols);
     let n = shape.lanes;
     let rpl = shape.rows_per_lane();
+    if let Some(k) = kind.band(n) {
+        return Placement {
+            lane: band_lane(n, k, r, c),
+            offset: c * rpl + r / n,
+        };
+    }
     match kind {
         LayoutKind::RowPartitioned => Placement {
             lane: r % n,
             offset: (r / n) * shape.cols + c,
         },
-        LayoutKind::ColumnarPartitioned => Placement {
-            lane: r % n,
-            offset: c * rpl + r / n,
-        },
         LayoutKind::ColumnPerLane => Placement {
             lane: c % n,
             offset: (c / n) * shape.rows + r,
         },
-        LayoutKind::Diagonal => Placement {
-            lane: (r + c) % n,
-            offset: c * rpl + r / n,
-        },
+        _ => unreachable!("banded family handled above"),
     }
 }
 
@@ -181,16 +228,24 @@ pub fn lane_len(kind: LayoutKind, shape: Shape, lane: usize) -> usize {
 pub fn row_work(kind: LayoutKind, shape: Shape, r: usize) -> Vec<LaneWork> {
     let n = shape.lanes;
     let cols = shape.cols;
+    if let Some(band) = kind.band(n) {
+        return (0..n)
+            .filter_map(|lane| {
+                let j = band_residue(n, band, lane, r)?;
+                let k = strided_count(cols, band, j);
+                (k > 0).then_some(LaneWork {
+                    lane,
+                    cells: k,
+                    runs: k,
+                })
+            })
+            .collect();
+    }
     match kind {
         LayoutKind::RowPartitioned => vec![LaneWork {
             lane: r % n,
             cells: cols,
             runs: 1,
-        }],
-        LayoutKind::ColumnarPartitioned => vec![LaneWork {
-            lane: r % n,
-            cells: cols,
-            runs: cols,
         }],
         LayoutKind::ColumnPerLane => (0..n)
             .filter_map(|lane| {
@@ -202,16 +257,7 @@ pub fn row_work(kind: LayoutKind, shape: Shape, r: usize) -> Vec<LaneWork> {
                 })
             })
             .collect(),
-        LayoutKind::Diagonal => (0..n)
-            .filter_map(|lane| {
-                let k = strided_count(cols, n, diagonal_first_col(shape, lane, r));
-                (k > 0).then_some(LaneWork {
-                    lane,
-                    cells: k,
-                    runs: k,
-                })
-            })
-            .collect(),
+        _ => unreachable!("banded family handled above"),
     }
 }
 
@@ -228,7 +274,7 @@ pub fn column_work(kind: LayoutKind, shape: Shape, c: usize) -> Vec<LaneWork> {
                 runs: 1,
             })
             .collect(),
-        LayoutKind::ColumnarPartitioned | LayoutKind::Diagonal => (0..n)
+        LayoutKind::ColumnarPartitioned | LayoutKind::Diagonal | LayoutKind::Banded(_) => (0..n)
             .map(|lane| LaneWork {
                 lane,
                 cells: rpl,
@@ -257,6 +303,9 @@ impl Table {
         shape: Shape,
         mut value: impl FnMut(usize, usize) -> u64,
     ) -> Self {
+        if let Err(e) = kind.validate(shape) {
+            panic!("invalid layout {kind} for {shape:?}: {e}");
+        }
         let mut lanes: Vec<Vec<u64>> = (0..shape.lanes)
             .map(|lane| vec![0; lane_len(kind, shape, lane)])
             .collect();
@@ -293,18 +342,20 @@ impl Table {
         let n = s.lanes;
         let rpl = s.rows_per_lane();
         let data = &self.lanes[lane];
+        if let Some(k) = self.kind.band(n) {
+            if let Some(mut c) = band_residue(n, k, lane, r) {
+                while c < s.cols {
+                    out[c] = data[c * rpl + r / n];
+                    c += k;
+                }
+            }
+            return;
+        }
         match self.kind {
             LayoutKind::RowPartitioned => {
                 if r % n == lane {
                     let base = (r / n) * s.cols;
                     out[..s.cols].copy_from_slice(&data[base..base + s.cols]);
-                }
-            }
-            LayoutKind::ColumnarPartitioned => {
-                if r % n == lane {
-                    for (c, slot) in out.iter_mut().enumerate().take(s.cols) {
-                        *slot = data[c * rpl + r / n];
-                    }
                 }
             }
             LayoutKind::ColumnPerLane => {
@@ -314,13 +365,7 @@ impl Table {
                     c += n;
                 }
             }
-            LayoutKind::Diagonal => {
-                let mut c = diagonal_first_col(s, lane, r);
-                while c < s.cols {
-                    out[c] = data[c * rpl + r / n];
-                    c += n;
-                }
-            }
+            _ => unreachable!("banded family handled above"),
         }
     }
 
@@ -336,7 +381,7 @@ impl Table {
                 .skip(c)
                 .step_by(s.cols)
                 .fold(0u64, |a, &x| a.wrapping_add(x)),
-            LayoutKind::ColumnarPartitioned | LayoutKind::Diagonal => {
+            LayoutKind::ColumnarPartitioned | LayoutKind::Diagonal | LayoutKind::Banded(_) => {
                 sum(&data[c * rpl..(c + 1) * rpl])
             }
             LayoutKind::ColumnPerLane => {
@@ -393,6 +438,79 @@ mod tests {
         v
     }
 
+    /// The four classic layouts plus every valid band width for this shape.
+    fn kinds_for(shape: Shape) -> Vec<LayoutKind> {
+        let mut v = LayoutKind::ALL.to_vec();
+        v.extend(
+            (1..=shape.lanes)
+                .filter(|k| shape.lanes.is_multiple_of(*k))
+                .map(LayoutKind::Banded),
+        );
+        v
+    }
+
+    #[test]
+    fn band_validation() {
+        let shape = Shape::new(16, 4, 8).unwrap();
+        for k in [1, 2, 4, 8] {
+            assert!(LayoutKind::Banded(k).validate(shape).is_ok());
+        }
+        for k in [0, 3, 5, 16] {
+            assert_eq!(
+                LayoutKind::Banded(k).validate(shape),
+                Err(ShapeError::InvalidBand { band: k, lanes: 8 })
+            );
+        }
+    }
+
+    /// `Banded(1)` is the sharded column store and `Banded(lanes)` the pure
+    /// diagonal: one dial, two known end points.
+    #[test]
+    fn band_end_points_are_columnar_and_diagonal() {
+        for shape in shapes() {
+            for r in 0..shape.rows {
+                for c in 0..shape.cols {
+                    assert_eq!(
+                        place(LayoutKind::Banded(1), shape, r, c),
+                        place(LayoutKind::ColumnarPartitioned, shape, r, c)
+                    );
+                    assert_eq!(
+                        place(LayoutKind::Banded(shape.lanes), shape, r, c),
+                        place(LayoutKind::Diagonal, shape, r, c)
+                    );
+                }
+            }
+        }
+    }
+
+    /// A banded row touches exactly `min(k, cols)` lanes, evenly; a banded
+    /// column is still spread evenly over every lane.
+    #[test]
+    fn band_width_controls_row_fan_out_only() {
+        for shape in shapes() {
+            for k in (1..=shape.lanes).filter(|k| shape.lanes.is_multiple_of(*k)) {
+                let kind = LayoutKind::Banded(k);
+                for r in 0..shape.rows {
+                    let cells: Vec<usize> =
+                        row_work(kind, shape, r).iter().map(|w| w.cells).collect();
+                    assert_eq!(cells.len(), k.min(shape.cols), "{kind} {shape:?} row {r}");
+                    let (lo, hi) = (cells.iter().min().unwrap(), cells.iter().max().unwrap());
+                    assert!(hi - lo <= 1, "{kind} {shape:?} row {r}: {cells:?}");
+                }
+                for c in 0..shape.cols {
+                    let mut per_lane = vec![0usize; shape.lanes];
+                    for r in 0..shape.rows {
+                        per_lane[place(kind, shape, r, c).lane] += 1;
+                    }
+                    assert!(
+                        per_lane.iter().all(|&n| n == shape.rows_per_lane()),
+                        "{kind} {shape:?} column {c}"
+                    );
+                }
+            }
+        }
+    }
+
     #[test]
     fn shape_validation() {
         assert_eq!(Shape::new(0, 1, 1), Err(ShapeError::Empty));
@@ -406,7 +524,7 @@ mod tests {
     #[test]
     fn placement_is_a_bijection_onto_lane_storage() {
         for shape in shapes() {
-            for kind in LayoutKind::ALL {
+            for kind in kinds_for(shape) {
                 let mut seen = HashSet::new();
                 for r in 0..shape.rows {
                     for c in 0..shape.cols {
@@ -431,7 +549,7 @@ mod tests {
     #[test]
     fn get_read_row_and_sum_column_match_the_logical_table() {
         for shape in shapes() {
-            for kind in LayoutKind::ALL {
+            for kind in kinds_for(shape) {
                 let t = Table::build(kind, shape, value);
                 for r in 0..shape.rows {
                     let expected: Vec<u64> = (0..shape.cols).map(|c| value(r, c)).collect();
@@ -451,7 +569,7 @@ mod tests {
     #[test]
     fn row_work_matches_where_cells_actually_live() {
         for shape in shapes() {
-            for kind in LayoutKind::ALL {
+            for kind in kinds_for(shape) {
                 for r in 0..shape.rows {
                     let mut per_lane = vec![0usize; shape.lanes];
                     for c in 0..shape.cols {
@@ -477,7 +595,7 @@ mod tests {
     #[test]
     fn column_work_covers_every_lane_holding_the_column() {
         for shape in shapes() {
-            for kind in LayoutKind::ALL {
+            for kind in kinds_for(shape) {
                 for c in 0..shape.cols {
                     let mut holders = HashSet::new();
                     for r in 0..shape.rows {
