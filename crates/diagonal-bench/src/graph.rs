@@ -24,6 +24,21 @@ pub enum GraphLayout {
     Banded(usize),
     /// DiagonalDB pure diagonal: `(u + v) mod lanes`.
     Diagonal,
+    /// Every edge on a lane chosen by a hash of `(u, v)` (random vertex cut).
+    Hashed,
+}
+
+/// SplitMix64 finaliser: spreads the bits of `x` over the whole word.
+pub fn mix(x: u64) -> u64 {
+    let mut z = x.wrapping_add(0x9E37_79B9_7F4A_7C15);
+    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    z ^ (z >> 31)
+}
+
+/// A lane for the pair `(a, b)` by hash.
+pub fn hash_lane(lanes: usize, a: usize, b: usize) -> usize {
+    (mix(((a as u64) << 32) | b as u64) % lanes as u64) as usize
 }
 
 impl fmt::Display for GraphLayout {
@@ -34,6 +49,7 @@ impl fmt::Display for GraphLayout {
             GraphLayout::Grid2D => f.write_str("2D grid"),
             GraphLayout::Banded(k) => write!(f, "banded k={k}"),
             GraphLayout::Diagonal => f.write_str("diagonal"),
+            GraphLayout::Hashed => f.write_str("hashed by edge"),
         }
     }
 }
@@ -49,6 +65,7 @@ pub fn lane_of(layout: GraphLayout, lanes: usize, u: usize, v: usize) -> usize {
         }
         GraphLayout::Banded(k) => (u + (v % k) * (lanes / k)) % lanes,
         GraphLayout::Diagonal => (u + v) % lanes,
+        GraphLayout::Hashed => hash_lane(lanes, u, v),
     }
 }
 
@@ -159,12 +176,13 @@ impl Placed {
 mod tests {
     use super::*;
 
-    const LAYOUTS: [GraphLayout; 5] = [
+    const LAYOUTS: [GraphLayout; 6] = [
         GraphLayout::BySource,
         GraphLayout::ByDestination,
         GraphLayout::Grid2D,
         GraphLayout::Banded(4),
         GraphLayout::Diagonal,
+        GraphLayout::Hashed,
     ];
 
     #[test]

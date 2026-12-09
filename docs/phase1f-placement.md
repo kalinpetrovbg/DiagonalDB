@@ -97,6 +97,8 @@ key ids given out in the order the engine's catalog gives them.
 | by column | `c mod N` | up to N lanes | 1 lane |
 | shapes w=1 | `r + shape` | 5 lanes | N lanes |
 | banded k=4 | `r + (c mod 4) · N/4` | 4 lanes | N lanes |
+| 2D grid | `(r mod √N) · √N + c mod √N` | √N lanes | √N lanes |
+| hashed by cell | `hash(r, c) mod N` | N lanes | N lanes |
 | diagonal | `(r + c) mod N` | N lanes | N lanes |
 
 ### Workloads
@@ -108,7 +110,7 @@ key ids given out in the order the engine's catalog gives them.
 | Skew | the primary mix with s = 0, 0.8, 1.2 |
 | Lanes | the primary mix with N = 64 |
 | Overhead | the primary mix in regime A with `o` from 0.1 µs to 30 µs |
-| Graph | a power-law graph as in Phase 0g (65,536 vertices, 1M edges, s = 1.0): 50% out-neighbour reads, 50% in-neighbour reads, by popularity; by source instead of by row, and the 2D grid |
+| Graph | a power-law graph as in Phase 0g (65,536 vertices, 1M edges, s = 1.0): 50% out-neighbour reads, 50% in-neighbour reads, by popularity; by source instead of by row, by destination, the 2D grid and edges hashed by `(u, v)` |
 
 ### Metric
 
@@ -134,5 +136,15 @@ placement by row**, in regime A or regime B.
   gain comes from a small fan-out, not from the diagonal.
 - A win confined to a secondary workload (for example the graph) marks a
   niche for the diagonal, not a basis.
+- If hashing by cell does as well as the diagonal, the gain comes from
+  spreading cells, not from the diagonal's structure. The diagonal is then
+  one regular way to spread them, and must show what it adds over a hash.
+- If the 2D grid does as well, spreading a row over √N lanes is enough.
+
+### Amendment, before any result
+
+Two placements were added to the design: the 2D grid and hashing by cell
+(by edge in the graph). The first run was stopped and its output
+discarded unread. The kill criterion is unchanged.
 
 RESULTS
