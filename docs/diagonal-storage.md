@@ -115,7 +115,95 @@ in between.
 No fixed `k` wins everywhere, so the engine should **choose `k` itself**, per
 table or per segment, from the observed load and the storage underneath.
 
-## 5. Why this is "AI agent-first"
+## 5. Failover: what happens when a lane dies
+
+*Design, not yet implemented or measured.*
+
+### The problem is different from a row store
+
+In a sharded row store, losing a node loses **some rows completely** and
+leaves the others intact. In the diagonal layout every row is spread over
+`k` lanes, so losing one lane damages **every row a little** (and `1/N` of
+every column). Without redundancy the whole table would be degraded, so
+redundancy is mandatory, not optional.
+
+### The answer: erasure coding along the band
+
+Because a row is already spread over `k` lanes, it can carry its own parity,
+like RAID inside every row:
+
+```text
+row r:   [data on k lanes] + [parity on p more lanes]      k + p <= N
+```
+
+- Each row band gets `p` parity cells (Reed-Solomon), placed on `p` further
+  lanes by the same diagonal arithmetic.
+- **Any `p` lanes can fail** and every row is still readable: read the
+  surviving lanes and decode the missing cells.
+- **Cost:** `p / k` extra storage. For `k = 4, p = 2` that is 50% and
+  survives two failures. Three-way replication costs 200% for the same
+  guarantee.
+
+This turns the weakness from Phase 0 into a strength. A diagonal row read
+already fans out to `k` lanes, so a **degraded read costs almost nothing
+extra**: it asks the surviving lanes it was going to ask anyway and decodes
+on the client. A row store that wants erasure coding has to stripe *across*
+rows, and then a single point read in degraded mode suddenly fans out to many
+nodes.
+
+Column scans can also be protected along the other direction: a parity
+segment per column across lanes, so one lane's part of a column is rebuilt
+from the other lanes' segments without touching other columns. Two parity
+directions together (row parity plus diagonal parity) is a known, proven
+idea in storage: the RAID-DP and EVENODD codes used in disk arrays.
+
+### Failover sequence
+
+1. **Detection.** Lanes send heartbeats to a small metadata service (a Raft
+   group of 3–5 nodes, like etcd). It owns the **lane map**: which lane is
+   where, with an epoch number that grows on every change.
+2. **Degraded mode, immediately.** When a lane misses its heartbeats, the
+   metadata service publishes a new epoch marking it *down*. Clients and
+   query planners stop sending requests to it and decode the missing cells
+   from parity. No data moves and nothing is promoted, so there is no
+   failover pause beyond detection time.
+3. **Balanced degradation.** Decoding reads are spread over *all* surviving
+   lanes, because every row and column is. In a replicated row store, all
+   of the dead node's traffic lands on its one replica, which then runs at
+   double load. The diagonal has no such hotspot after a failure either.
+4. **Parallel rebuild.** A replacement lane is rebuilt from every surviving
+   lane at once (declustered rebuild), instead of being copied from one or
+   two replicas. Rebuild time shrinks as the cluster grows.
+5. **Back to normal.** When the rebuild finishes, a new epoch marks the lane
+   *up* and reads stop decoding.
+
+### Writes and recent data
+
+Parity makes a row write touch `k + p` lanes, which must change together. The
+engine therefore splits data into two tiers, as LSM trees do:
+
+- **Hot tier:** new writes go to a write-ahead log and a memtable that are
+  **replicated with Raft** (3 copies). Failover here is a Raft leader
+  election, which takes a few hundred milliseconds.
+- **Sealed tier:** when the memtable fills, it is written as diagonal tiles
+  with parity in one batch, so the parity is computed once per tile instead
+  of once per write. Sealed tiles never change in place.
+
+### What this adds to the choice of `k`
+
+With `k = 1` (the sharded column store) a row lives on one lane, so the only
+protection is full replication. Wider bands make erasure coding per row
+possible and cheaper: `p / k` overhead. Failover is a third reason, besides
+latency and balance, to pick `k > 1`.
+
+### To measure (Phase 0d)
+
+- Throughput and p99 in degraded mode for each `k` and `p`, versus a
+  replicated sharded column store.
+- Rebuild time versus cluster size.
+- Load on the busiest lane during a failure.
+
+## 6. Why this is "AI agent-first"
 
 1. **Agents create mixed workloads.** An agent asks "everything about
    entity X" (a row) and "how many X happened this week" (a column
@@ -133,20 +221,21 @@ table or per segment, from the observed load and the storage underneath.
    directly (MCP server, JSON API, vector columns, history of every change),
    without human-centric abstractions in the way.
 
-## 6. Roadmap
+## 7. Roadmap
 
 | Phase | Goal | Success criterion |
 |---|---|---|
 | 0 ✅ | Prototype and measure the pure diagonal | Done: scans and balance confirmed, fan-out identified as the cost |
 | 0b ✅ | Banded diagonal with tunable `k` | Done: `k` trades light-load latency against heavy-load throughput; diagonal wins on seek-bound lanes (simulated) |
 | 0c | Real storage lanes (files, direct I/O, many reads in flight) | Confirm or reject the seek-bound win on real disks |
+| 0d | Failover: parity per row band, degraded reads, rebuild | Degraded throughput and rebuild time better than a replicated sharded column store at lower storage cost |
 | 1 | On-disk format: tiles, lanes, column segments, compression | Persisted data survives restart, compression ratio close to columnar |
 | 2 | Engine: write-ahead log, memtable flushed into diagonal tiles, parallel reads | Sustained writes plus reads in one process |
 | 3 | SQL subset (`SELECT`, `WHERE`, `GROUP BY`) with a lane-aware planner | Run standard benchmarks (TPC-H subset, YCSB, CH-benCHmark) |
 | 4 | Agent layer: MCP server, vector columns, change history | An AI agent uses DiagonalDB as its memory |
 | 5 | Distributed mode: lane = cluster node; adaptive `k` | Beats a sharded ClickHouse + PostgreSQL pair on HTAP workloads |
 
-## 7. Open questions
+## 8. Open questions
 
 - Which band formula is best: the one above, or a rotation per tile, or a
   hash-based variant?
