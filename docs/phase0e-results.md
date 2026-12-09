@@ -47,6 +47,30 @@ with one lane down, against 85.90 s for row parity and 31.68 s for 3
 copies). Rebuild reads 4× the lost lane for every parity scheme (10 min
 spread over survivors, against 4 min for copies), as in Phase 0d.
 
+```mermaid
+xychart-beta
+    title "Point-read throughput lost with 1 lane down (%)"
+    x-axis ["3 copies", "row parity", "column parity", "row+column", "diagonal+column"]
+    y-axis "% lost" 0 --> 45
+    bar [35, 17, 39, 17, 0]
+```
+
+```mermaid
+xychart-beta
+    title "Column-scan throughput lost with 1 lane down (%)"
+    x-axis ["3 copies", "row parity", "column parity", "row+column", "diagonal+column"]
+    y-axis "% lost" 0 --> 90
+    bar [38, 79, 48, 48, 48]
+```
+
+```mermaid
+xychart-beta
+    title "Storage per user byte"
+    x-axis ["3 copies", "row parity", "column parity", "row+column", "diagonal+column"]
+    y-axis "×" 0 --> 3.5
+    bar [3.0, 1.5, 1.5, 2.0, 1.5]
+```
+
 ## What the results say
 
 1. **Column parity fixes the scan collapse.** With one lane down, scans run

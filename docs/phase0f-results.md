@@ -48,6 +48,14 @@ Each cell: disk bytes · network bytes per user byte · sustained ingest
 | column parity (4+2) | 1.50× | 4.50 · 3.31 · **1.78 GB/s** (disk) | 6.00 · 4.62 · **1.33 GB/s** (disk) | 9.00 · 7.25 · **0.89 GB/s** (disk) |
 | row + column parity | 2.00× | 5.00 · 3.75 · 1.60 GB/s (disk) | 7.00 · 5.50 · 1.14 GB/s (disk) | 11.00 · 9.00 · 0.73 GB/s (disk) |
 
+```mermaid
+xychart-beta
+    title "Sustained ingest with 3 compaction rewrites (GB/s)"
+    x-axis ["3 copies", "column parity", "row+column parity"]
+    y-axis "GB/s" 0 --> 1
+    bar [0.53, 0.89, 0.73]
+```
+
 ## What the results say
 
 1. **Parity ingests more.** Column parity sustains 33% more ingest than 3

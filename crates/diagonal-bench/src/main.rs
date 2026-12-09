@@ -10,12 +10,14 @@
 //! cargo run --release -p diagonal-bench -- failover # reads and rebuild with dead lanes
 //! cargo run --release -p diagonal-bench -- parity2  # row, column and row+column parity
 //! cargo run --release -p diagonal-bench -- writes   # ingest cost of each redundancy scheme
+//! cargo run --release -p diagonal-bench -- graph    # power-law graph as an entity x entity matrix
 //! cargo run --release -p diagonal-bench -- --quick # smaller runs
 //! ```
 //!
 //! Output is Markdown, ready to paste into docs.
 
 mod fault;
+mod graph;
 mod phase0d;
 mod real;
 mod sim;
@@ -400,6 +402,108 @@ fn run_writes() {
     println!();
 }
 
+/// Phase 0g: a power-law graph stored as an entity × entity matrix.
+fn run_graph(scale: usize) {
+    use graph::{Graph, GraphLayout, Placed};
+    use workload::{Op, Rng, Zipf};
+    let vertices = 1 << 16;
+    let lanes = 16;
+    let clients = 32;
+    let g = Graph::power_law(vertices, (1 << 20) / scale.min(4), 1.0, 11);
+    let layouts = [
+        GraphLayout::BySource,
+        GraphLayout::ByDestination,
+        GraphLayout::Grid2D,
+        GraphLayout::Banded(4),
+        GraphLayout::Diagonal,
+    ];
+    let count = 50_000 / scale;
+    let zipf = Zipf::new(vertices, 1.0);
+    let mut rng = Rng::new(21);
+    let hot_out: Vec<Op> = (0..count)
+        .map(|_| Op::Row(g.source_of_rank(zipf.sample(&mut rng))))
+        .collect();
+    let hot_in: Vec<Op> = (0..count)
+        .map(|_| Op::Scan(g.destination_of_rank(zipf.sample(&mut rng))))
+        .collect();
+    let hot_mixed: Vec<Op> = (0..count)
+        .map(|_| {
+            if rng.unit() < 0.5 {
+                Op::Row(g.source_of_rank(zipf.sample(&mut rng)))
+            } else {
+                Op::Scan(g.destination_of_rank(zipf.sample(&mut rng)))
+            }
+        })
+        .collect();
+    let uniform_mixed: Vec<Op> = (0..count)
+        .map(|_| {
+            let v = rng.below(vertices);
+            if rng.unit() < 0.5 {
+                Op::Row(v)
+            } else {
+                Op::Scan(v)
+            }
+        })
+        .collect();
+    let workloads: [(&str, &[Op]); 4] = [
+        ("out-neighbours of popular vertices", &hot_out),
+        ("in-neighbours of popular vertices", &hot_in),
+        ("50/50 out and in, popular vertices", &hot_mixed),
+        ("50/50 out and in, uniform vertices", &uniform_mixed),
+    ];
+    println!("## Graph: power-law edges as an entity × entity matrix\n");
+    println!(
+        "{vertices} vertices, {} edges (Zipf 1.0 for sources and destinations), {lanes} lanes, {clients} clients. \
+         Queries pick vertices with the same popularity law. Each cell: throughput · p99 · lane imbalance.\n",
+        g.edges.len()
+    );
+    let placed: Vec<Placed> = layouts.iter().map(|&l| Placed::new(&g, l, lanes)).collect();
+    for cost in [&COST_MODELS[0], &COST_MODELS[2]] {
+        println!("### {}\n", cost.name);
+        println!(
+            "| layout | storage skew | {} |",
+            workloads
+                .iter()
+                .map(|w| w.0)
+                .collect::<Vec<_>>()
+                .join(" | ")
+        );
+        println!("|---|---|{}", "---|".repeat(workloads.len()));
+        for (layout, p) in layouts.iter().zip(&placed) {
+            let shape = diagonal_core::Shape::new(lanes, 1, lanes).unwrap();
+            let cells: Vec<String> = workloads
+                .iter()
+                .map(|(_, ops)| {
+                    let r = sim::simulate_with(shape, cost, clients, ops, 0.0, |op| {
+                        Some(match *op {
+                            Op::Row(u) => (p.out_work(u), false),
+                            Op::Scan(v) => (p.in_work(v), false),
+                        })
+                    })
+                    .result;
+                    let p99 = r.point_p99_us.max(if r.scan_p99_us.is_nan() {
+                        0.0
+                    } else {
+                        r.scan_p99_us
+                    });
+                    format!(
+                        "{} · p99 {} · {:.2}×",
+                        rate(r.ops_per_sec),
+                        dur(p99),
+                        r.lane_imbalance
+                    )
+                })
+                .collect();
+            println!(
+                "| {layout} | {:.2}× | {} |",
+                p.storage_imbalance(),
+                cells.join(" | ")
+            );
+        }
+        println!();
+    }
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let has = |s: &str| args.iter().any(|a| a == s);
@@ -411,7 +515,8 @@ fn main() {
         || has("qd")
         || has("failover")
         || has("parity2")
-        || has("writes");
+        || has("writes")
+        || has("graph");
     if !any_mode || has("sim") {
         println!("# DiagonalDB phase 0 results\n");
         run_sim(scale);
@@ -433,6 +538,9 @@ fn main() {
     }
     if !any_mode || has("writes") {
         run_writes();
+    }
+    if !any_mode || has("graph") {
+        run_graph(scale);
     }
     if !any_mode || has("bands-real") {
         let kinds = band_kinds(8);

@@ -23,6 +23,8 @@ throughput and tail latency than either classic layout.
 | column-per-lane | `c % lanes` | whole columns | pure vertical partitioning |
 | **diagonal** | `(r + c) % lanes` | column segments | DiagonalDB |
 
+![Which lane each cell goes to in four layouts](img/layouts.svg)
+
 Workloads: point reads (whole row) with uniform and Zipf 0.99 keys, column
 scans (`sum`) of a random column and of one hot column, and a mix of Zipf
 point reads with 1% column scans.
@@ -112,6 +114,30 @@ The 8 lane threads and 16 clients share 4 CPUs, so these numbers are noisy.
 Columnar-partitioned and diagonal do exactly the same memory work for a column
 scan, so the gap between them on the hot-column scan is noise, not a real
 difference.
+
+```mermaid
+xychart-beta
+    title "Point reads, uniform, in memory (M ops/s)"
+    x-axis ["row-partitioned", "columnar-partitioned", "column-per-lane", "diagonal"]
+    y-axis "M ops/s" 0 --> 13
+    bar [12.01, 3.97, 1.51, 1.51]
+```
+
+```mermaid
+xychart-beta
+    title "Column scans, one hot column, in memory (k scans/s)"
+    x-axis ["row-partitioned", "columnar-partitioned", "column-per-lane", "diagonal"]
+    y-axis "k scans/s" 0 --> 10
+    bar [0.6, 9.5, 1.2, 9.5]
+```
+
+```mermaid
+xychart-beta
+    title "Lane imbalance, hot column scans (busiest ÷ average)"
+    x-axis ["row-partitioned", "columnar-partitioned", "column-per-lane", "diagonal"]
+    y-axis "imbalance" 0 --> 9
+    bar [1.0, 1.0, 8.0, 1.0]
+```
 
 ## What the results say
 
