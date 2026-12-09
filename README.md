@@ -52,7 +52,8 @@ Row stores keep rows together. Column stores keep columns together. DiagonalDB p
 - **Phase 0g (done):** graphs as an entity × entity matrix. In memory the diagonal is the best layout for power-law graphs: 2.6× the throughput of storing edges by source on popular vertices, 5–18× lower p99, and the most even storage. Results: [docs/matrix-model.md](docs/matrix-model.md#5-first-evidence-power-law-graphs-phase-0g).
 - **Phase 1a (done):** the storage engine `diagonal-store`: fields, JSON documents and graph edges in one store, with a write-ahead log, sealed diagonal tiles, compaction and crash recovery. 500k cells/s ingest, 6 bytes per cell, ~10 µs to read a whole entity. Results: [docs/phase1-engine.md](docs/phase1-engine.md).
 - **Phase 1b (done):** all five shapes (table, JSON, graph, vector, history) in one store, the shape rotation as a placement (a row read touches 5 lanes), `row` / `column` / `shape` / `nearest` reads, and `diagonaldb-mcp`, an MCP server that lets an AI agent use the store as its memory. Results: [docs/phase1b-shapes.md](docs/phase1b-shapes.md).
-- **Phase 1c (next):** the same agent-memory workload on PostgreSQL + JSONB + pgvector, as the yardstick.
+- **Phase 1c (done):** the same workload on PostgreSQL 17 + JSONB + pgvector. DiagonalDB is 16–21× faster on aggregates, 5.7× on exact vector search, 1.7× on whole-entity reads and 14× on single fields (against Postgres server side, without the network round trip), loads 3.4× faster and uses 9.6× less disk, with no schema. Results: [docs/phase1c-postgres.md](docs/phase1c-postgres.md).
+- **Phase 1d (next):** an executor per lane and concurrent writers, then hot entities against Postgres.
 
 ```powershell
 docker build -t diagonaldb-mcp .

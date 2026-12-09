@@ -20,6 +20,8 @@
 mod engine;
 mod fault;
 mod graph;
+#[cfg(feature = "postgres")]
+mod pgcompare;
 mod phase0d;
 mod real;
 mod sim;
@@ -519,7 +521,8 @@ fn main() {
         || has("parity2")
         || has("writes")
         || has("graph")
-        || has("engine");
+        || has("engine")
+        || has("postgres");
     if !any_mode || has("sim") {
         println!("# DiagonalDB phase 0 results\n");
         run_sim(scale);
@@ -547,6 +550,20 @@ fn main() {
     }
     if !any_mode || has("engine") {
         engine::run(scale);
+    }
+    if has("postgres") {
+        let conn = args
+            .iter()
+            .position(|a| a == "--pg")
+            .and_then(|i| args.get(i + 1))
+            .map_or(
+                "host=/var/run/postgresql user=postgres dbname=postgres",
+                |s| s.as_str(),
+            );
+        #[cfg(feature = "postgres")]
+        pgcompare::run(scale, conn);
+        #[cfg(not(feature = "postgres"))]
+        eprintln!("the postgres mode needs --features postgres (server: {conn})");
     }
     if !any_mode || has("bands-real") {
         let kinds = band_kinds(8);

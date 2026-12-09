@@ -12,12 +12,12 @@ use crate::workload::{percentile, Rng, Zipf};
 use crate::{dur, rate};
 
 const PLANS: [&str; 4] = ["free", "basic", "pro", "enterprise"];
-const DIMS: usize = 32;
-const DAYS: i64 = 7;
-const FIRST_DAY: i64 = 20_430;
+pub(crate) const DIMS: usize = 32;
+pub(crate) const DAYS: i64 = 7;
+pub(crate) const FIRST_DAY: i64 = 20_430;
 const CITIES: [&str; 6] = ["Sofia", "Plovdiv", "Varna", "Berlin", "Lisbon", "Austin"];
 
-fn disk_bytes(dir: &Path) -> u64 {
+pub(crate) fn disk_bytes(dir: &Path) -> u64 {
     fs::read_dir(dir)
         .map(|entries| {
             entries
@@ -32,18 +32,35 @@ fn disk_bytes(dir: &Path) -> u64 {
         .unwrap_or(0)
 }
 
-fn load(db: &mut Store, customers: usize, products: usize) -> usize {
+/// One customer of the agent-memory data set, in all five shapes. The same
+/// records are loaded into DiagonalDB and into PostgreSQL.
+pub(crate) struct Customer {
+    pub id: String,
+    pub name: String,
+    pub plan: &'static str,
+    pub balance: i64,
+    pub active: bool,
+    /// JSON documents, as text.
+    pub profile: String,
+    pub ticket: String,
+    /// Distinct `bought` targets, sorted.
+    pub bought: Vec<String>,
+    pub referred: Option<String>,
+    pub embedding: Vec<f32>,
+    /// Usage on days `FIRST_DAY ..`.
+    pub usage: Vec<i64>,
+}
+
+/// The deterministic data set: `customers` customers buying from
+/// `products` products with Zipf 1.0 popularity.
+pub(crate) fn generate(customers: usize, products: usize) -> Vec<Customer> {
     let mut rng = Rng::new(5);
     let zipf = Zipf::new(products, 1.0);
-    let mut ops = 0;
-    for chunk in 0..customers.div_ceil(1000) {
-        let mut tx = Tx::new();
-        for c in chunk * 1000..((chunk + 1) * 1000).min(customers) {
-            let id = format!("customer/{c}");
-            tx.set(&id, "name", format!("Customer {c}"))
-                .set(&id, "plan", PLANS[rng.below(PLANS.len())])
-                .set(&id, "balance", rng.below(10_000) as i64)
-                .set(&id, "active", rng.below(4) != 0);
+    (0..customers)
+        .map(|c| {
+            let plan = PLANS[rng.below(PLANS.len())];
+            let balance = rng.below(10_000) as i64;
+            let active = rng.below(4) != 0;
             let profile = format!(
                 r#"{{"age":{},"address":{{"city":"{}","zip":"{}"}},"tags":["t{}","t{}"]}}"#,
                 18 + rng.below(60),
@@ -52,7 +69,6 @@ fn load(db: &mut Store, customers: usize, products: usize) -> usize {
                 rng.below(50),
                 rng.below(50)
             );
-            tx.set_doc(&id, "profile", Json::parse(&profile).expect("valid JSON"));
             let items: Vec<String> = (0..1 + rng.below(3))
                 .map(|_| {
                     format!(
@@ -68,26 +84,60 @@ fn load(db: &mut Store, customers: usize, products: usize) -> usize {
                 1 + rng.below(3),
                 items.join(",")
             );
-            tx.set_doc(&id, "ticket", Json::parse(&ticket).expect("valid JSON"));
-            for _ in 0..8 {
-                tx.link(&id, "bought", &format!("product/{}", zipf.sample(&mut rng)));
-            }
-            if c > 0 && rng.below(10) < 3 {
-                tx.link(&id, "referred", &format!("customer/{}", rng.below(c)));
-            }
+            let mut bought: Vec<String> = (0..8)
+                .map(|_| format!("product/{}", zipf.sample(&mut rng)))
+                .collect();
+            bought.sort();
+            bought.dedup();
+            let referred =
+                (c > 0 && rng.below(10) < 3).then(|| format!("customer/{}", rng.below(c)));
             let embedding = (0..DIMS).map(|_| rng.unit() as f32 - 0.5).collect();
-            tx.set_vector(&id, "embedding", embedding);
-            for day in 0..DAYS {
-                tx.record(&id, "usage", FIRST_DAY + day, rng.below(500) as i64);
+            let usage = (0..DAYS).map(|_| rng.below(500) as i64).collect();
+            Customer {
+                id: format!("customer/{c}"),
+                name: format!("Customer {c}"),
+                plan,
+                balance,
+                active,
+                profile,
+                ticket,
+                bought,
+                referred,
+                embedding,
+                usage,
             }
-        }
-        ops += tx.len();
-        db.commit(tx).expect("commit");
-    }
-    ops
+        })
+        .collect()
 }
 
-fn time_each(n: usize, mut f: impl FnMut(usize)) -> (f64, f64) {
+/// Loads the data set, one transaction per 1000 customers.
+pub(crate) fn load(db: &mut Store, data: &[Customer]) {
+    for chunk in data.chunks(1000) {
+        let mut tx = Tx::new();
+        for c in chunk {
+            let id = c.id.as_str();
+            tx.set(id, "name", c.name.clone())
+                .set(id, "plan", c.plan)
+                .set(id, "balance", c.balance)
+                .set(id, "active", c.active)
+                .set_doc(id, "profile", Json::parse(&c.profile).expect("valid JSON"))
+                .set_doc(id, "ticket", Json::parse(&c.ticket).expect("valid JSON"))
+                .set_vector(id, "embedding", c.embedding.clone());
+            for target in &c.bought {
+                tx.link(id, "bought", target);
+            }
+            if let Some(r) = &c.referred {
+                tx.link(id, "referred", r);
+            }
+            for (day, v) in c.usage.iter().enumerate() {
+                tx.record(id, "usage", FIRST_DAY + day as i64, *v);
+            }
+        }
+        db.commit(tx).expect("commit");
+    }
+}
+
+pub(crate) fn time_each(n: usize, mut f: impl FnMut(usize)) -> (f64, f64) {
     let mut lat = Vec::with_capacity(n);
     let start = Instant::now();
     for i in 0..n {
@@ -123,6 +173,7 @@ pub fn run(scale: usize) {
         ),
         "|---|---|---|---|---|---|---|---|---|---|".to_string(),
     ];
+    let data = generate(customers, products);
     for placement in [Placement::ByRow, Placement::Diagonal, Placement::Shapes(1)] {
         let dir = std::env::temp_dir().join(format!(
             "diagonaldb-bench-{}",
@@ -138,7 +189,7 @@ pub fn run(scale: usize) {
         };
         let mut db = Store::open(&dir, opts).expect("open");
         let t = Instant::now();
-        load(&mut db, customers, products);
+        load(&mut db, &data);
         let ingest = t.elapsed().as_secs_f64();
         let t = Instant::now();
         db.seal().expect("seal");
