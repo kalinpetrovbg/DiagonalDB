@@ -7,11 +7,14 @@
 //! cargo run --release -p diagonal-bench -- bands   # banded diagonal, simulator
 //! cargo run --release -p diagonal-bench -- bands-real # banded diagonal, real executor
 //! cargo run --release -p diagonal-bench -- qd      # NVMe lanes with queue depth
+//! cargo run --release -p diagonal-bench -- failover # reads and rebuild with dead lanes
 //! cargo run --release -p diagonal-bench -- --quick # smaller runs
 //! ```
 //!
 //! Output is Markdown, ready to paste into docs.
 
+mod fault;
+mod phase0d;
 mod real;
 mod sim;
 mod workload;
@@ -22,7 +25,7 @@ use diagonal_core::{LayoutKind, Shape, Table};
 use sim::CostModel;
 use workload::{generate, Workload};
 
-const COST_MODELS: [CostModel; 4] = [
+pub(crate) const COST_MODELS: [CostModel; 4] = [
     CostModel {
         name: "in-memory, lane = CPU core",
         request_us: 0.5,
@@ -68,7 +71,7 @@ fn workloads(scale: usize) -> Vec<(Workload, usize)> {
     ]
 }
 
-fn rate(x: f64) -> String {
+pub(crate) fn rate(x: f64) -> String {
     if x >= 1e6 {
         format!("{:.2}M/s", x / 1e6)
     } else if x >= 1e3 {
@@ -78,7 +81,7 @@ fn rate(x: f64) -> String {
     }
 }
 
-fn dur(us: f64) -> String {
+pub(crate) fn dur(us: f64) -> String {
     if us.is_nan() {
         "-".into()
     } else if us < 1e3 {
@@ -339,7 +342,12 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let has = |s: &str| args.iter().any(|a| a == s);
     let scale = if has("--quick") { 10 } else { 1 };
-    let any_mode = has("sim") || has("real") || has("bands") || has("bands-real") || has("qd");
+    let any_mode = has("sim")
+        || has("real")
+        || has("bands")
+        || has("bands-real")
+        || has("qd")
+        || has("failover");
     if !any_mode || has("sim") {
         println!("# DiagonalDB phase 0 results\n");
         run_sim(scale);
@@ -352,6 +360,9 @@ fn main() {
     }
     if !any_mode || has("qd") {
         run_queue_depth(scale);
+    }
+    if !any_mode || has("failover") {
+        phase0d::run(scale);
     }
     if !any_mode || has("bands-real") {
         let kinds = band_kinds(8);

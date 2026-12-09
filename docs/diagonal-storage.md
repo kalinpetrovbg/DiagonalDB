@@ -1,6 +1,6 @@
 # Diagonal storage: the idea behind DiagonalDB
 
-*Author: Kalin Petrov · First written: 2026-12-09 · Status: research (Phases 0, 0b and 0c done, Phase 0d next)*
+*Author: Kalin Petrov · First written: 2026-12-09 · Status: research (Phases 0 to 0d done, Phase 0e next)*
 
 ## 1. The question
 
@@ -123,7 +123,7 @@ table or per segment, from the observed load and how parallel each lane is.
 
 ## 5. Failover: what happens when a lane dies
 
-*Design, not yet implemented or measured.*
+*Design. Simulated in Phase 0d ([phase0d-results.md](phase0d-results.md)): storage, degraded point reads and balance confirmed; faster rebuild rejected; degraded column scans need column parity too.*
 
 ### The problem is different from a row store
 
@@ -177,9 +177,11 @@ idea in storage: the RAID-DP and EVENODD codes used in disk arrays.
    lanes, because every row and column is. In a replicated row store, all
    of the dead node's traffic lands on its one replica, which then runs at
    double load. The diagonal has no such hotspot after a failure either.
-4. **Parallel rebuild.** A replacement lane is rebuilt from every surviving
-   lane at once (declustered rebuild), instead of being copied from one or
-   two replicas. Rebuild time shrinks as the cluster grows.
+4. **Rebuild.** A replacement lane is rebuilt by decoding from the surviving
+   lanes of each band. *Measured in Phase 0d:* decoding reads `k` times more
+   data than copying from a replica, so rebuild is **not** faster than with
+   copies: equal onto a dedicated new lane (its write speed is the limit),
+   2.5–3.5× slower when spread over all survivors.
 5. **Back to normal.** When the rebuild finishes, a new epoch marks the lane
    *up* and reads stop decoding.
 
@@ -202,12 +204,20 @@ protection is full replication. Wider bands make erasure coding per row
 possible and cheaper: `p / k` overhead. Failover is a third reason, besides
 latency and balance, to pick `k > 1`.
 
-### To measure (Phase 0d)
+### Measured in Phase 0d
 
-- Throughput and p99 in degraded mode for each `k` and `p`, versus a
-  replicated sharded column store.
-- Rebuild time versus cluster size.
-- Load on the busiest lane during a failure.
+Against three copies of a sharded column store, both surviving any two
+failures, on 8 cluster nodes:
+
+- parity k=4, p=2 uses **1.5× storage instead of 3×**;
+- after one failure, copies lose 35% of point-read throughput and push the
+  busiest lane to 2.11× the average; parity loses **17%** and stays at
+  **1.30×**; point-read p99 with parity barely moves;
+- **degraded column scans collapse with row parity** (4.7× slower against
+  1.6× for copies): rebuilding one column's lost segment needs whole row
+  shards. The fix is parity in the column direction too, the next thing to
+  measure;
+- rebuild is not faster than with copies (see step 4).
 
 ## 6. Why this is "AI agent-first"
 
@@ -234,7 +244,8 @@ latency and balance, to pick `k > 1`.
 | 0 ✅ | Prototype and measure the pure diagonal | Done: scans and balance confirmed, fan-out identified as the cost |
 | 0b ✅ | Banded diagonal with tunable `k` | Done: `k` trades light-load latency against heavy-load throughput; diagonal wins on seek-bound lanes (simulated) |
 | 0c ✅ | Drives with internal parallelism (queue depth) | Done: the NVMe win does not hold at queue depth 16+; `k = 4` wins at depth 4; fan-out helps only parallelism-limited lanes |
-| 0d | Failover: parity per row band, degraded reads, rebuild | Degraded throughput and rebuild time better than a replicated sharded column store at lower storage cost |
+| 0d ✅ | Failover: parity per row band, degraded reads, rebuild | Done: half the storage, gentler degradation and balance confirmed; degraded scans collapse; rebuild slower |
+| 0e | Row + column parity | Degraded scans close to 3 copies while keeping storage well below 3× |
 | 1 | On-disk format: tiles, lanes, column segments, compression | Persisted data survives restart, compression ratio close to columnar |
 | 2 | Engine: write-ahead log, memtable flushed into diagonal tiles, parallel reads | Sustained writes plus reads in one process |
 | 3 | SQL subset (`SELECT`, `WHERE`, `GROUP BY`) with a lane-aware planner | Run standard benchmarks (TPC-H subset, YCSB, CH-benCHmark) |

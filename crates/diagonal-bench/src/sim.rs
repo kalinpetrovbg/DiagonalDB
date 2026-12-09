@@ -50,6 +50,33 @@ pub fn simulate(
     clients: usize,
     ops: &[Op],
 ) -> SimResult {
+    simulate_with(shape, cost, clients, ops, 0.0, |op| {
+        Some(match *op {
+            Op::Row(r) => (row_work(kind, shape, r), false),
+            Op::Scan(c) => (column_work(kind, shape, c), false),
+        })
+    })
+    .result
+}
+
+pub struct PlannedResult {
+    pub result: SimResult,
+    /// Operations whose data could not be read at all.
+    pub unavailable: usize,
+    /// Share of operations that had to decode or fall back to another copy.
+    pub degraded_fraction: f64,
+}
+
+/// Runs `ops` where `plan` decides the lane requests of each operation.
+/// A degraded operation pays `decode_us` extra on the client after its lanes reply.
+pub fn simulate_with(
+    shape: Shape,
+    cost: &CostModel,
+    clients: usize,
+    ops: &[Op],
+    decode_us: f64,
+    plan: impl Fn(&Op) -> Option<(Vec<LaneWork>, bool)>,
+) -> PlannedResult {
     let mut lane_free = vec![0.0f64; shape.lanes];
     let mut lane_busy = vec![0.0f64; shape.lanes];
     // Times are non-negative, so their bit patterns sort like the numbers.
@@ -59,13 +86,16 @@ pub fn simulate(
     let mut point_lat = Vec::new();
     let mut scan_lat = Vec::new();
     let mut end = 0.0f64;
+    let mut unavailable = 0usize;
+    let mut degraded = 0usize;
 
     for op in ops {
         let Reverse((bits, id)) = ready.pop().expect("at least one client");
         let t = f64::from_bits(bits);
-        let work = match *op {
-            Op::Row(r) => row_work(kind, shape, r),
-            Op::Scan(c) => column_work(kind, shape, c),
+        let Some((work, is_degraded)) = plan(op) else {
+            unavailable += 1;
+            ready.push(Reverse((bits, id)));
+            continue;
         };
         let mut done = t;
         for w in &work {
@@ -75,6 +105,10 @@ pub fn simulate(
             lane_busy[w.lane] += c;
             done = done.max(finish);
         }
+        if is_degraded {
+            degraded += 1;
+            done += decode_us;
+        }
         match op {
             Op::Row(_) => point_lat.push(done - t),
             Op::Scan(_) => scan_lat.push(done - t),
@@ -83,16 +117,29 @@ pub fn simulate(
         ready.push(Reverse((done.to_bits(), id)));
     }
 
+    let served = ops.len() - unavailable;
     let mean_busy = lane_busy.iter().sum::<f64>() / shape.lanes as f64;
     let max_busy = lane_busy.iter().cloned().fold(0.0, f64::max);
-    SimResult {
-        ops_per_sec: ops.len() as f64 / end * 1e6,
-        point_p99_us: percentile(&mut point_lat, 99.0),
-        scan_p99_us: percentile(&mut scan_lat, 99.0),
-        lane_imbalance: if mean_busy > 0.0 {
-            max_busy / mean_busy
+    PlannedResult {
+        result: SimResult {
+            ops_per_sec: if end > 0.0 {
+                served as f64 / end * 1e6
+            } else {
+                0.0
+            },
+            point_p99_us: percentile(&mut point_lat, 99.0),
+            scan_p99_us: percentile(&mut scan_lat, 99.0),
+            lane_imbalance: if mean_busy > 0.0 {
+                max_busy / mean_busy
+            } else {
+                1.0
+            },
+        },
+        unavailable,
+        degraded_fraction: if served > 0 {
+            degraded as f64 / served as f64
         } else {
-            1.0
+            0.0
         },
     }
 }
