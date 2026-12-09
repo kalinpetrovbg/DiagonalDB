@@ -14,8 +14,8 @@ same records and the same questions in both databases.
 
 **Verdict:** the criterion is met on this workload. DiagonalDB clearly
 wins on **analytics** and on **cross-model simplicity**, and on **speed**
-with one caveat (see below). **Hot entities** are not measured yet; they
-need Phase 1d.
+with one caveat (see below). **Hot entities** were measured in Phase 1d
+([phase1d-concurrency.md](phase1d-concurrency.md)): met as well.
 
 ## Setup
 
@@ -122,16 +122,17 @@ Both databases spend the time building 100k result values.
 | Add a new kind of data (a second embedding, a new series) | write it | `ALTER TABLE` or a new table, a new index, and a changed read query |
 | Vector search | built in (`nearest`) | the pgvector extension |
 
-### Hot entities: not measured yet
+### Hot entities: measured in Phase 1d
 
 The Phase 0 advantage under skew comes from lanes that are separate units
 of work. Phase 0g measured, in memory:
 - 655k vs 249k reads/s on popular graph vertices;
 - 1.09× vs 2.12× storage skew.
 
-The engine still runs all lanes in one process and has a single writer, so
-a fair hot-entity test needs Phase 1d first: an executor per lane and
-concurrent writers.
+The engine still ran all lanes in one process and had a single writer, so
+a fair hot-entity test needed Phase 1d first: an executor per lane and
+concurrent writers. Phase 1d built them and ran the test: DiagonalDB has no
+skew penalty, PostgreSQL loses about 5× ([phase1d-concurrency.md](phase1d-concurrency.md)).
 
 ## Findings for the engine
 

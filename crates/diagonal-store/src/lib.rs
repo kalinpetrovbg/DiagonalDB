@@ -10,7 +10,7 @@
 //! ```no_run
 //! use diagonal_store::{Json, Options, Store, Tx};
 //!
-//! let mut db = Store::open("data", Options::default())?;
+//! let db = Store::open("data", Options::default())?;
 //! let mut tx = Tx::new();
 //! tx.set("customer/42", "plan", "pro")
 //!     .set("customer/42", "balance", 120)
@@ -21,12 +21,25 @@
 //! let everything = db.row("customer/42");             // row read
 //! let buyers = db.in_edges("product/9", "bought");    // column read
 //! let total = db.aggregate("balance")?;               // parallel column scan
+//!
+//! // The store is shared by threads; writers lock only the lanes they write.
+//! std::thread::scope(|s| {
+//!     for t in 0..4 {
+//!         let db = &db;
+//!         s.spawn(move || {
+//!             let mut tx = Tx::new();
+//!             tx.set("customer/42", &format!("seen_by.agent{t}"), true);
+//!             db.commit(tx)
+//!         });
+//!     }
+//! });
 //! # Ok::<(), diagonal_store::Error>(())
 //! ```
 
 mod catalog;
 mod codec;
 mod error;
+mod executor;
 pub mod json;
 mod lane;
 mod store;
@@ -39,3 +52,4 @@ pub use error::{Error, Result};
 pub use json::Json;
 pub use store::{Aggregate, EntityView, LaneStats, Options, Placement, Stats, Store, Tx};
 pub use value::Value;
+pub use wal::{Durability, BLOCK};

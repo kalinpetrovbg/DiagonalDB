@@ -120,11 +120,11 @@ impl Lane {
         self.mem_rows.clear();
     }
 
-    /// All tiles merged into one, without deletions (nothing older remains
-    /// for them to hide).
-    pub fn compacted_tile(&self, seq: u64) -> Tile {
+    /// The tiles from `from` on, merged into one. Deletions are dropped
+    /// only when nothing older remains for them to hide (`from == 0`).
+    pub fn merged_tile(&self, from: usize, seq: u64) -> Tile {
         let mut merged: BTreeMap<(ColumnId, RowId), &Option<Value>> = BTreeMap::new();
-        for t in &self.tiles {
+        for t in &self.tiles[from..] {
             for s in t.segments() {
                 for (r, v) in s.rows.iter().zip(&s.values) {
                     merged.insert((s.col, *r), v);
@@ -133,9 +133,21 @@ impl Lane {
         }
         Tile::from_sorted(
             seq,
-            merged
-                .into_iter()
-                .filter_map(|((c, r), v)| v.as_ref().map(|v| (c, r, Some(v.clone())))),
+            merged.into_iter().filter_map(|((c, r), v)| match v {
+                Some(v) => Some((c, r, Some(v.clone()))),
+                None if from > 0 => Some((c, r, None)),
+                None => None,
+            }),
         )
+    }
+
+    /// Where an automatic compaction starts: after the oldest tile while
+    /// the newer ones together are smaller than it (size-tiered: small
+    /// recent tiles are merged among themselves, and the large base tile is
+    /// rewritten only once they have grown as large as it).
+    pub fn tail_start(&self) -> usize {
+        let base = self.tiles.first().map_or(0, Tile::cells);
+        let tail: usize = self.tiles.iter().skip(1).map(Tile::cells).sum();
+        usize::from(tail < base)
     }
 }

@@ -11,7 +11,7 @@ use std::io::{self, BufRead, Write};
 use std::process::ExitCode;
 
 use diagonal_mcp::Server;
-use diagonal_store::{Options, Placement, Store};
+use diagonal_store::{Durability, Options, Placement, Store};
 
 fn parse_placement(text: &str) -> Option<Placement> {
     let (kind, arg) = text.split_once(':').unwrap_or((text, ""));
@@ -57,7 +57,7 @@ fn main() -> ExitCode {
                     return ExitCode::from(2);
                 }
             },
-            "--no-sync" => opts.sync = false,
+            "--no-sync" => opts.durability = Durability::Write,
             "--help" | "-h" => {
                 eprintln!(
                     "diagonaldb-mcp [--data DIR] [--lanes N] \
@@ -97,7 +97,7 @@ fn main() -> ExitCode {
             }
         }
     }
-    if let Err(e) = server.store_mut().seal() {
+    if let Err(e) = server.store().seal() {
         eprintln!("diagonaldb-mcp: seal on exit failed (the log still has every commit): {e}");
     }
     ExitCode::SUCCESS

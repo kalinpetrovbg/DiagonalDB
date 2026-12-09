@@ -1,10 +1,11 @@
 //! Names of rows (entities) and columns (keys) of the Entity Matrix.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fmt;
 
 use crate::codec::{corrupt, put_str, put_varint, unzigzag, zigzag, Reader};
 use crate::error::Result;
+use crate::json::is_within;
 
 /// Row number of an entity. Assigned in order of first use.
 pub type RowId = u32;
@@ -163,6 +164,8 @@ pub struct Catalog {
     keys: Vec<Key>,
     shapes: Vec<Shape>,
     cols: HashMap<Key, ColumnId>,
+    /// Field paths in order, to find everything inside a path.
+    fields: BTreeMap<String, ColumnId>,
 }
 
 impl Catalog {
@@ -178,6 +181,20 @@ impl Catalog {
 
     pub fn col(&self, key: &Key) -> Option<ColumnId> {
         self.cols.get(key).copied()
+    }
+
+    /// The column of the field `path` (in canonical form).
+    pub fn field(&self, path: &str) -> Option<ColumnId> {
+        self.fields.get(path).copied()
+    }
+
+    /// The columns of `root` and of every field inside it.
+    pub fn fields_within<'a>(&'a self, root: &'a str) -> impl Iterator<Item = ColumnId> + 'a {
+        self.fields
+            .range::<str, _>((std::ops::Bound::Included(root), std::ops::Bound::Unbounded))
+            .take_while(move |(p, _)| p.starts_with(root))
+            .filter(move |(p, _)| is_within(p, root))
+            .map(|(_, &c)| c)
     }
 
     pub fn key(&self, col: ColumnId) -> &Key {
@@ -207,6 +224,9 @@ impl Catalog {
     pub fn add_key(&mut self, key: Key) -> ColumnId {
         let id = ColumnId::try_from(self.keys.len()).expect("more than 2^32 keys");
         self.cols.insert(key.clone(), id);
+        if let Key::Field(path) = &key {
+            self.fields.insert(path.clone(), id);
+        }
         self.shapes.push(key.shape());
         self.keys.push(key);
         id
@@ -301,6 +321,28 @@ mod tests {
         assert_eq!(d.rows_len(), 3);
         assert_eq!(d.keys_len(), 4);
         assert_eq!(d.shape(3), Shape::History);
+    }
+
+    #[test]
+    fn fields_inside_a_path() {
+        let mut c = Catalog::default();
+        for p in ["a", "a.b", "a[0]", "a.b.c", "ab", "a\\.b", "b.a"] {
+            c.add_key(Key::Field(p.into()));
+        }
+        c.add_key(Key::Vector("a".into()));
+        let names = |root: &str| -> Vec<String> {
+            c.fields_within(root)
+                .map(|col| c.key(col).to_string())
+                .collect()
+        };
+        assert_eq!(
+            names("a"),
+            ["field:a", "field:a.b", "field:a.b.c", "field:a[0]"]
+        );
+        assert_eq!(names("a.b"), ["field:a.b", "field:a.b.c"]);
+        assert!(names("c").is_empty());
+        assert_eq!(c.field("ab"), Some(4));
+        assert_eq!(c.field("a.x"), None);
     }
 
     #[test]

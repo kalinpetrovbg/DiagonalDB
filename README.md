@@ -53,7 +53,8 @@ Row stores keep rows together. Column stores keep columns together. DiagonalDB p
 - **Phase 1a (done):** the storage engine `diagonal-store`: fields, JSON documents and graph edges in one store, with a write-ahead log, sealed diagonal tiles, compaction and crash recovery. 500k cells/s ingest, 6 bytes per cell, ~10 µs to read a whole entity. Results: [docs/phase1-engine.md](docs/phase1-engine.md).
 - **Phase 1b (done):** all five shapes (table, JSON, graph, vector, history) in one store, the shape rotation as a placement (a row read touches 5 lanes), `row` / `column` / `shape` / `nearest` reads, and `diagonaldb-mcp`, an MCP server that lets an AI agent use the store as its memory. Results: [docs/phase1b-shapes.md](docs/phase1b-shapes.md).
 - **Phase 1c (done):** the same workload on PostgreSQL 17 + JSONB + pgvector. DiagonalDB is 16–21× faster on aggregates, 5.7× on exact vector search, 1.7× on whole-entity reads and 14× on single fields (against Postgres server side, without the network round trip), loads 3.4× faster and uses 9.6× less disk, with no schema. Results: [docs/phase1c-postgres.md](docs/phase1c-postgres.md).
-- **Phase 1d (next):** an executor per lane and concurrent writers, then hot entities against Postgres.
+- **Phase 1d (done):** a store shared by threads: a lock per lane, an executor thread per lane, group commit and three durability modes. On one hot entity DiagonalDB commits 1.1–1.3M writes/s and loses nothing to the skew; PostgreSQL drops about 5×, to 15–18k/s, once writers share a row (JSONB document) or a field (one row per field). Column scans got 2.6–3.8× faster. All four criteria of the stop rule are now met. Results: [docs/phase1d-concurrency.md](docs/phase1d-concurrency.md).
+- **Phase 1e (next):** versioned cells so readers never slow writers, direct JSON output, seals that do not stop writers.
 
 ```powershell
 docker build -t diagonaldb-mcp .

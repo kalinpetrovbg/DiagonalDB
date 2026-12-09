@@ -132,8 +132,8 @@ impl Server {
         }
     }
 
-    pub fn store_mut(&mut self) -> &mut Store {
-        &mut self.db
+    pub fn store(&self) -> &Store {
+        &self.db
     }
 
     /// Handles one line of input; returns the line to send back, if any.
@@ -211,7 +211,7 @@ impl Server {
 
     fn tool(&mut self, name: &str, a: &Json) -> Result<Json, String> {
         let err = |e: diagonal_store::Error| e.to_string();
-        let db = &mut self.db;
+        let db = &self.db;
         match name {
             "row" => Ok(db
                 .row(req_str(a, "entity")?)
@@ -367,7 +367,7 @@ impl Server {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use diagonal_store::{Options, Placement};
+    use diagonal_store::{Durability, Options, Placement};
 
     struct TempDir(std::path::PathBuf);
 
@@ -384,7 +384,7 @@ mod tests {
         let opts = Options {
             lanes: 5,
             placement: Placement::Shapes(1),
-            sync: false,
+            durability: Durability::Write,
             ..Options::default()
         };
         (Server::new(Store::open(&dir, opts).unwrap()), TempDir(dir))
