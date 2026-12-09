@@ -382,6 +382,12 @@ fn read_p99(m: &Model, k: &Costs, s: &Stream, lambda: f64) -> f64 {
     p99(&mut lat)
 }
 
+/// The read p99 at a rate so low that requests never queue.
+fn idle_p99(m: &Model, k: &Costs, s: &Stream) -> f64 {
+    let ideal = m.lanes as f64 / mean_work(m, k, s);
+    read_p99(m, k, s, ideal * 1e-6)
+}
+
 /// Mean lane work of one operation, in µs.
 fn mean_work(m: &Model, k: &Costs, s: &Stream) -> f64 {
     let total: f64 = s
@@ -847,18 +853,53 @@ pub fn run() {
         .map(|seed| Graph::power_law(1 << 16, 1 << 20, 1.0, 100 + seed))
         .collect();
     for regime in &regimes {
-        println!("### Regime {}\n", regime.name);
-        // Each seed has its own graph: rates are per (layout, seed).
-        let jobs = GRAPH_LAYOUTS.len() * graphs.len();
-        let flat = parallel(jobs, |i| {
-            let (layout, seed) = (GRAPH_LAYOUTS[i / graphs.len()], i % graphs.len());
-            let g = &graphs[seed];
-            let model = Model::graph(g, layout, 16);
-            let stream = graph_stream(seed as u64, g, &vertex_zipf);
-            max_rate(&model, &regime.costs, &stream)
-        });
-        let r: Vec<Vec<f64>> = flat.chunks(graphs.len()).map(|c| c.to_vec()).collect();
-        detail_table(&graph_names, &r, "by source");
+        // Pre-registered: an edge costs what a cell of a whole-entity read
+        // costs. Exploratory, added after the first run: an edge costs what a
+        // cell of a column scan costs, since a neighbour list is a slice.
+        for (label, per_edge) in [
+            ("pre-registered, b per edge", regime.costs.b),
+            (
+                "exploratory, not pre-registered, b_scan per edge",
+                regime.costs.b_scan,
+            ),
+        ] {
+            println!("### Regime {}, {label}\n", regime.name);
+            let costs = Costs {
+                b: per_edge,
+                ..regime.costs
+            };
+            // Each seed has its own graph: results are per (layout, seed).
+            let jobs = GRAPH_LAYOUTS.len() * graphs.len();
+            let flat = parallel(jobs, |i| {
+                let (layout, seed) = (GRAPH_LAYOUTS[i / graphs.len()], i % graphs.len());
+                let g = &graphs[seed];
+                let model = Model::graph(g, layout, 16);
+                let stream = graph_stream(seed as u64, g, &vertex_zipf);
+                (
+                    max_rate(&model, &costs, &stream),
+                    idle_p99(&model, &costs, &stream),
+                )
+            });
+            let r: Vec<Vec<f64>> = flat
+                .chunks(graphs.len())
+                .map(|c| c.iter().map(|x| x.0).collect())
+                .collect();
+            if r.iter().flatten().all(|&x| x == 0.0) {
+                println!(
+                    "No placement meets the {} target at any rate. Read p99 with no queueing:\n",
+                    dur(costs.slo)
+                );
+                println!("| placement | read p99, no queueing |");
+                println!("|---|---|");
+                for (name, c) in graph_names.iter().zip(flat.chunks(graphs.len())) {
+                    let idle: Vec<f64> = c.iter().map(|x| x.1).collect();
+                    println!("| {name} | {} |", dur(median(&idle)));
+                }
+                println!();
+            } else {
+                detail_table(&graph_names, &r, "by source");
+            }
+        }
     }
 
     println!("## Verdict\n");
