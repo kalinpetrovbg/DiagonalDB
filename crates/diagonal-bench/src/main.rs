@@ -6,6 +6,7 @@
 //! cargo run --release -p diagonal-bench -- real    # real executor only
 //! cargo run --release -p diagonal-bench -- bands   # banded diagonal, simulator
 //! cargo run --release -p diagonal-bench -- bands-real # banded diagonal, real executor
+//! cargo run --release -p diagonal-bench -- qd      # NVMe lanes with queue depth
 //! cargo run --release -p diagonal-bench -- --quick # smaller runs
 //! ```
 //!
@@ -276,11 +277,69 @@ fn run_bands(scale: usize) {
     }
 }
 
+/// Phase 0c: NVMe lanes that serve many reads at once (queue depth).
+fn run_queue_depth(scale: usize) {
+    let shape = Shape::new(1 << 20, 16, 8).unwrap();
+    let kinds = band_kinds(shape.lanes);
+    println!("## Seek-bound lanes with internal parallelism (NVMe queue depth)\n");
+    println!(
+        "{} rows × {} columns over {} drives. Each drive: 5µs per request, 80µs per random read, \
+         `queue depth` reads in flight at once, 2 GB/s shared transfer. \
+         Each cell: throughput · p99 latency (of point reads where present, otherwise of scans).\n",
+        shape.rows, shape.cols, shape.lanes
+    );
+    let wls = [
+        (Workload::PointZipf, 50_000 / scale),
+        (Workload::ScanUniform, 1_000 / scale),
+        (
+            Workload::Mixed {
+                scan_fraction: 0.01,
+            },
+            50_000 / scale,
+        ),
+    ];
+    for qd in [1, 4, 16, 64] {
+        let model = sim::DeviceModel {
+            request_us: 5.0,
+            io_us: 80.0,
+            byte_us: 0.0005,
+            cell_bytes: 8.0,
+            queue_depth: qd,
+        };
+        println!("### queue depth {qd}\n");
+        header(&kinds);
+        for (wl, count) in wls {
+            let ops = generate(wl, shape, count, 42);
+            for (load, clients) in [("light", 1), ("heavy", 32)] {
+                let ops = if clients == 1 {
+                    &ops[..ops.len().min(5_000)]
+                } else {
+                    &ops[..]
+                };
+                let cells: Vec<String> = kinds
+                    .iter()
+                    .map(|&kind| {
+                        let r = sim::simulate_device(kind, shape, &model, clients, ops);
+                        let p99 = if r.point_p99_us.is_nan() {
+                            r.scan_p99_us
+                        } else {
+                            r.point_p99_us
+                        };
+                        format!("{} · p99 {}", rate(r.ops_per_sec), dur(p99))
+                    })
+                    .collect();
+                println!("| {}, {load} load | {} |", wl.name(), cells.join(" | "));
+            }
+        }
+        println!();
+    }
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let has = |s: &str| args.iter().any(|a| a == s);
     let scale = if has("--quick") { 10 } else { 1 };
-    let any_mode = has("sim") || has("real") || has("bands") || has("bands-real");
+    let any_mode = has("sim") || has("real") || has("bands") || has("bands-real") || has("qd");
     if !any_mode || has("sim") {
         println!("# DiagonalDB phase 0 results\n");
         run_sim(scale);
@@ -290,6 +349,9 @@ fn main() {
     }
     if !any_mode || has("bands") {
         run_bands(scale);
+    }
+    if !any_mode || has("qd") {
+        run_queue_depth(scale);
     }
     if !any_mode || has("bands-real") {
         let kinds = band_kinds(8);

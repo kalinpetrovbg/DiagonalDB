@@ -1,6 +1,6 @@
 # Diagonal storage: the idea behind DiagonalDB
 
-*Author: Kalin Petrov · First written: 2026-12-09 · Status: research (Phases 0 and 0b done, Phase 0c next)*
+*Author: Kalin Petrov · First written: 2026-12-09 · Status: research (Phases 0, 0b and 0c done, Phase 0d next)*
 
 ## 1. The question
 
@@ -108,12 +108,18 @@ in between.
   NVMe-like lanes, 1.5× with 4 KB cells;
 - at heavy load a narrower band gives more throughput, because each extra
   lane is an extra request;
-- on seek-bound lanes (NVMe model) the pure diagonal beat the sharded column
-  store at every load, on throughput and p99. This still has to be confirmed
-  on real disks.
+- on lanes that serve one read at a time the pure diagonal beat the sharded
+  column store at every load.
+
+**Phase 0c checked that against realistic drives**
+([phase0c-results.md](phase0c-results.md)). Modern NVMe drives serve 16+
+reads at once, and then `k = 1` wins: the drive already reads a row's cells
+in parallel. At queue depth 4, `k = 4` beat both ends. The rule: **fan-out
+pays off only when a lane lacks parallelism of its own** (hard drives,
+IOPS-capped cloud volumes, shard-per-core engines, one connection per node).
 
 No fixed `k` wins everywhere, so the engine should **choose `k` itself**, per
-table or per segment, from the observed load and the storage underneath.
+table or per segment, from the observed load and how parallel each lane is.
 
 ## 5. Failover: what happens when a lane dies
 
@@ -227,7 +233,7 @@ latency and balance, to pick `k > 1`.
 |---|---|---|
 | 0 ✅ | Prototype and measure the pure diagonal | Done: scans and balance confirmed, fan-out identified as the cost |
 | 0b ✅ | Banded diagonal with tunable `k` | Done: `k` trades light-load latency against heavy-load throughput; diagonal wins on seek-bound lanes (simulated) |
-| 0c | Real storage lanes (files, direct I/O, many reads in flight) | Confirm or reject the seek-bound win on real disks |
+| 0c ✅ | Drives with internal parallelism (queue depth) | Done: the NVMe win does not hold at queue depth 16+; `k = 4` wins at depth 4; fan-out helps only parallelism-limited lanes |
 | 0d | Failover: parity per row band, degraded reads, rebuild | Degraded throughput and rebuild time better than a replicated sharded column store at lower storage cost |
 | 1 | On-disk format: tiles, lanes, column segments, compression | Persisted data survives restart, compression ratio close to columnar |
 | 2 | Engine: write-ahead log, memtable flushed into diagonal tiles, parallel reads | Sustained writes plus reads in one process |

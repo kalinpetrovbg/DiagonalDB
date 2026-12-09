@@ -85,6 +85,10 @@ a wide band cost more here than they would on a machine with a core per lane.
      cluster nodes `k = 1` gives the most throughput (up to 5.8× more than
      `k = 8` on cluster nodes), and the real executor agrees.
 2. **One regime where the diagonal wins at every load: seek-bound lanes.**
+   *Update (Phase 0c): this holds only for drives that serve one read at a
+   time. With realistic NVMe queue depth (16+) `k = 1` wins; see
+   [phase0c-results.md](phase0c-results.md).*
+
    With NVMe-like lanes, `k = 8` beats `k = 1` on throughput (6.1k/s vs
    4.5k/s) *and* p99 (5.28 ms vs 34.70 ms) at heavy load, and on latency at
    light load, with identical scans. This is the first result where a

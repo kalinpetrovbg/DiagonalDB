@@ -97,9 +97,155 @@ pub fn simulate(
     }
 }
 
+/// A storage device with internal parallelism, as real NVMe drives have.
+///
+/// A lane request first pays `request_us` on the lane's serial path (driver,
+/// controller). Each of its runs is then one I/O: it occupies one of
+/// `queue_depth` parallel flash slots for `io_us`, then transfers its bytes
+/// over the lane's serial bus at `byte_us` per byte. With `queue_depth = 1`
+/// the drive does one random read at a time.
+#[derive(Clone, Copy, Debug)]
+pub struct DeviceModel {
+    pub request_us: f64,
+    pub io_us: f64,
+    pub byte_us: f64,
+    pub cell_bytes: f64,
+    pub queue_depth: usize,
+}
+
+struct Device {
+    slots: Vec<f64>,
+    bus_free: f64,
+}
+
+impl Device {
+    /// Serves one lane request issued at `t`; returns its completion time.
+    fn serve(&mut self, m: &DeviceModel, w: &LaneWork, t: f64) -> f64 {
+        let start = self.bus_free.max(t);
+        self.bus_free = start + m.request_us;
+        let ready = self.bus_free;
+        let runs = w.runs.max(1);
+        let bytes_per_io = w.cells as f64 * m.cell_bytes / runs as f64;
+        let mut done = ready;
+        for _ in 0..runs {
+            let slot = self
+                .slots
+                .iter_mut()
+                .min_by(|a, b| a.total_cmp(b))
+                .expect("queue depth >= 1");
+            let flash_done = slot.max(ready) + m.io_us;
+            *slot = flash_done;
+            let xfer = self.bus_free.max(flash_done);
+            self.bus_free = xfer + bytes_per_io * m.byte_us;
+            done = done.max(self.bus_free);
+        }
+        done
+    }
+}
+
+/// Like [`simulate`], but every lane is a [`DeviceModel`] drive.
+pub fn simulate_device(
+    kind: LayoutKind,
+    shape: Shape,
+    model: &DeviceModel,
+    clients: usize,
+    ops: &[Op],
+) -> SimResult {
+    let mut devices: Vec<Device> = (0..shape.lanes)
+        .map(|_| Device {
+            slots: vec![0.0; model.queue_depth.max(1)],
+            bus_free: 0.0,
+        })
+        .collect();
+    let mut ready: BinaryHeap<Reverse<(u64, usize)>> = (0..clients)
+        .map(|id| Reverse((0f64.to_bits(), id)))
+        .collect();
+    let mut point_lat = Vec::new();
+    let mut scan_lat = Vec::new();
+    let mut end = 0.0f64;
+    for op in ops {
+        let Reverse((bits, id)) = ready.pop().expect("at least one client");
+        let t = f64::from_bits(bits);
+        let work = match *op {
+            Op::Row(r) => row_work(kind, shape, r),
+            Op::Scan(c) => column_work(kind, shape, c),
+        };
+        let done = work
+            .iter()
+            .map(|w| devices[w.lane].serve(model, w, t))
+            .fold(t, f64::max);
+        match op {
+            Op::Row(_) => point_lat.push(done - t),
+            Op::Scan(_) => scan_lat.push(done - t),
+        }
+        end = end.max(done);
+        ready.push(Reverse((done.to_bits(), id)));
+    }
+    SimResult {
+        ops_per_sec: ops.len() as f64 / end * 1e6,
+        point_p99_us: percentile(&mut point_lat, 99.0),
+        scan_p99_us: percentile(&mut scan_lat, 99.0),
+        lane_imbalance: f64::NAN,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const DRIVE: DeviceModel = DeviceModel {
+        request_us: 0.0,
+        io_us: 10.0,
+        byte_us: 0.0,
+        cell_bytes: 0.0,
+        queue_depth: 1,
+    };
+
+    /// With queue depth 1 a 4-run request takes 4 I/O times; with depth 4 it
+    /// takes one, because the drive reads all four at once.
+    #[test]
+    fn queue_depth_lets_a_drive_read_runs_in_parallel() {
+        let w = LaneWork {
+            lane: 0,
+            cells: 4,
+            runs: 4,
+        };
+        let mut serial = Device {
+            slots: vec![0.0; 1],
+            bus_free: 0.0,
+        };
+        let mut parallel = Device {
+            slots: vec![0.0; 4],
+            bus_free: 0.0,
+        };
+        assert_eq!(serial.serve(&DRIVE, &w, 0.0), 40.0);
+        let deep = DeviceModel {
+            queue_depth: 4,
+            ..DRIVE
+        };
+        assert_eq!(parallel.serve(&deep, &w, 0.0), 10.0);
+    }
+
+    #[test]
+    fn transfers_share_one_bus() {
+        let m = DeviceModel {
+            request_us: 0.0,
+            io_us: 0.0,
+            byte_us: 1.0,
+            cell_bytes: 1.0,
+            queue_depth: 8,
+        };
+        let mut d = Device {
+            slots: vec![0.0; 8],
+            bus_free: 0.0,
+        };
+        let w = LaneWork {
+            lane: 0,
+            cells: 8,
+            runs: 4,
+        };
+        assert_eq!(d.serve(&m, &w, 0.0), 8.0); // 8 bytes, one at a time
+    }
 
     const UNIT: CostModel = CostModel {
         name: "unit",
