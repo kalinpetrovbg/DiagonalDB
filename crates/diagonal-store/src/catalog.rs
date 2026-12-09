@@ -5,7 +5,7 @@ use std::fmt;
 
 use crate::codec::{corrupt, put_str, put_varint, unzigzag, zigzag, Reader};
 use crate::error::Result;
-use crate::json::is_within;
+use crate::json::{is_within, parse_path, Seg};
 
 /// Row number of an entity. Assigned in order of first use.
 pub type RowId = u32;
@@ -166,6 +166,8 @@ pub struct Catalog {
     cols: HashMap<Key, ColumnId>,
     /// Field paths in order, to find everything inside a path.
     fields: BTreeMap<String, ColumnId>,
+    /// The parsed path of every field column (empty for other keys).
+    segs: Vec<Box<[Seg]>>,
 }
 
 impl Catalog {
@@ -197,6 +199,11 @@ impl Catalog {
             .map(|(_, &c)| c)
     }
 
+    /// The segments of a field column's path; empty for other keys.
+    pub fn segs(&self, col: ColumnId) -> &[Seg] {
+        &self.segs[col as usize]
+    }
+
     pub fn key(&self, col: ColumnId) -> &Key {
         &self.keys[col as usize]
     }
@@ -224,9 +231,14 @@ impl Catalog {
     pub fn add_key(&mut self, key: Key) -> ColumnId {
         let id = ColumnId::try_from(self.keys.len()).expect("more than 2^32 keys");
         self.cols.insert(key.clone(), id);
-        if let Key::Field(path) = &key {
-            self.fields.insert(path.clone(), id);
-        }
+        let segs = match &key {
+            Key::Field(path) => {
+                self.fields.insert(path.clone(), id);
+                parse_path(path).unwrap_or_default()
+            }
+            _ => Vec::new(),
+        };
+        self.segs.push(segs.into());
         self.shapes.push(key.shape());
         self.keys.push(key);
         id

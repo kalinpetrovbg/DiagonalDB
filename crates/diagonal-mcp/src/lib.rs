@@ -193,8 +193,14 @@ impl Server {
         let name = params.get("name").and_then(Json::as_str).unwrap_or("");
         let no_args = empty();
         let args = params.get("arguments").unwrap_or(&no_args);
-        let (text, is_error) = match self.tool(name, args) {
-            Ok(v) => (v.to_string(), false),
+        let result = if name == "row" {
+            // Written straight from the cells, without a JSON tree.
+            req_str(args, "entity").map(|e| self.db.row_json(e).unwrap_or_else(|| "null".into()))
+        } else {
+            self.tool(name, args).map(|v| v.to_string())
+        };
+        let (text, is_error) = match result {
+            Ok(text) => (text, false),
             Err(e) => (e, true),
         };
         Json::object([
@@ -213,10 +219,6 @@ impl Server {
         let err = |e: diagonal_store::Error| e.to_string();
         let db = &self.db;
         match name {
-            "row" => Ok(db
-                .row(req_str(a, "entity")?)
-                .map(|v| v.to_json())
-                .unwrap_or(Json::Null)),
             "column" => {
                 let col = db.column(req_str(a, "path")?).map_err(err)?;
                 let limit = opt_usize(a, "limit", 100);

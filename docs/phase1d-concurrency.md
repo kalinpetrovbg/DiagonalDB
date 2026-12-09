@@ -328,9 +328,7 @@ reference.
 
 | Step | What |
 |---|---|
-| 1e | Versioned cells (MVCC): readers read at a snapshot without lane locks, so readers never slow writers; consistent scans |
-| 1e | Direct JSON output from cells (three quarters of a whole-entity read is JSON building) |
-| 1e | Seals without stopping writers: freeze the memtables and build tiles in the background |
+| 1e ✅ | Versioned cells, direct JSON output, seals without stopping writers: done in [Phase 1e](phase1e-mvcc.md) |
 | later | An approximate vector index per lane; a machine with many cores to see when lanes become the bottleneck |
 
 ## Reproduce

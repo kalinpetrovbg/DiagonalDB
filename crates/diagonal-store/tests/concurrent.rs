@@ -299,7 +299,7 @@ fn the_log_limit_seals_hot_overwrites() {
 #[test]
 fn a_buffered_log_is_written_on_flush_and_drop() {
     let dir = TempDir::new("buffer");
-    let wal = dir.0.join("wal.log");
+    let wal = dir.0.join("wal-0000000001.log");
     let o = opts(Placement::Diagonal, Durability::Buffer);
     let db = Store::open(&dir.0, o).unwrap();
     let mut tx = Tx::new();
@@ -316,4 +316,107 @@ fn a_buffered_log_is_written_on_flush_and_drop() {
     assert!(fs::metadata(&wal).unwrap().len() > flushed);
     let db = Store::open(&dir.0, o).unwrap();
     assert_eq!(db.get("b", "x").unwrap(), Some(Value::Int(2)));
+}
+
+/// Writers move money between accounts, each writer among its own, so the
+/// total never changes. Every scan, taken while transfers, seals and
+/// compactions run, must see that total: a scan is one snapshot across all
+/// lanes. Each writer reads its balances back right after committing, so
+/// it also checks that a commit is visible once it returns.
+#[test]
+fn scans_are_snapshots_across_lanes() {
+    const ACCOUNTS: usize = 64;
+    const START: i64 = 1000;
+    let dir = TempDir::new("snapshot-scans");
+    let mut o = opts(Placement::Diagonal, Durability::Write);
+    o.seal_threshold = 40;
+    o.max_tiles = 3;
+    let db = Store::open(&dir.0, o).unwrap();
+    let mut tx = Tx::new();
+    for a in 0..ACCOUNTS {
+        tx.set(&format!("acct/{a}"), "balance", START);
+    }
+    db.commit(tx).unwrap();
+    let total = (ACCOUNTS as i64 * START) as f64;
+    let stop = AtomicBool::new(false);
+    thread::scope(|s| {
+        let writers: Vec<_> = (0..THREADS)
+            .map(|t| {
+                let db = &db;
+                s.spawn(move || {
+                    let per = ACCOUNTS / THREADS;
+                    let own: Vec<String> = (t * per..(t + 1) * per)
+                        .map(|a| format!("acct/{a}"))
+                        .collect();
+                    let mut seed = t as u64 + 1;
+                    for i in 0..1500 {
+                        seed = seed
+                            .wrapping_mul(6364136223846793005)
+                            .wrapping_add(1442695040888963407);
+                        let from = &own[(seed >> 33) as usize % per];
+                        let to = &own[(seed >> 13) as usize % per];
+                        if from == to {
+                            continue;
+                        }
+                        let fb = db.get(from, "balance").unwrap().unwrap().as_f64().unwrap() as i64;
+                        let tb = db.get(to, "balance").unwrap().unwrap().as_f64().unwrap() as i64;
+                        let amount = (i % 7) as i64 + 1;
+                        let mut tx = Tx::new();
+                        tx.set(from, "balance", fb - amount)
+                            .set(to, "balance", tb + amount);
+                        db.commit(tx).unwrap();
+                        assert_eq!(
+                            db.get(from, "balance").unwrap(),
+                            Some(Value::Int(fb - amount)),
+                            "a commit is visible when it returns"
+                        );
+                    }
+                })
+            })
+            .collect();
+        let readers: Vec<_> = (0..2)
+            .map(|r| {
+                let (db, stop) = (&db, &stop);
+                s.spawn(move || {
+                    let mut scans = 0;
+                    while !stop.load(Ordering::Relaxed) {
+                        let a = db.aggregate("balance").unwrap();
+                        assert_eq!(a.count, ACCOUNTS as u64);
+                        assert_eq!(a.sum, total, "aggregate saw part of a transfer");
+                        if r == 1 {
+                            let col = db.column("balance").unwrap();
+                            let sum: f64 = col.iter().map(|(_, v)| v.as_f64().unwrap()).sum();
+                            assert_eq!(sum, total, "column saw part of a transfer");
+                        }
+                        scans += 1;
+                    }
+                    scans
+                })
+            })
+            .collect();
+        let maint = {
+            let (db, stop) = (&db, &stop);
+            s.spawn(move || {
+                while !stop.load(Ordering::Relaxed) {
+                    db.seal().unwrap();
+                    db.compact().unwrap();
+                    thread::yield_now();
+                }
+            })
+        };
+        // Writers finish first; then stop the readers and the sealer.
+        for w in writers {
+            w.join().unwrap();
+        }
+        stop.store(true, Ordering::Relaxed);
+        for r in readers {
+            assert!(r.join().unwrap() > 0);
+        }
+        maint.join().unwrap();
+    });
+    let a = db.aggregate("balance").unwrap();
+    assert_eq!(a.sum, total);
+    drop(db);
+    let db = Store::open(&dir.0, o).unwrap();
+    assert_eq!(db.aggregate("balance").unwrap().sum, total);
 }

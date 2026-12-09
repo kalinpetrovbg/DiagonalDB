@@ -286,7 +286,7 @@ fn small_recent_tiles_merge_without_the_base() {
 #[test]
 fn a_torn_log_tail_is_cut_off() {
     let dir = TempDir::new("torn");
-    let wal = dir.0.join("wal.log");
+    let wal = dir.0.join("wal-0000000001.log");
     {
         let db = Store::open(&dir.0, opts(Placement::Diagonal)).unwrap();
         let mut tx = Tx::new();
@@ -318,7 +318,7 @@ fn a_torn_log_tail_is_cut_off() {
 #[test]
 fn replaying_an_already_sealed_log_is_harmless() {
     let dir = TempDir::new("replay");
-    let wal = dir.0.join("wal.log");
+    let wal = dir.0.join("wal-0000000001.log");
     let db = Store::open(&dir.0, opts(Placement::Diagonal)).unwrap();
     let mut tx = Tx::new();
     tx.set("a", "x", 1)
@@ -512,4 +512,82 @@ fn the_shape_rotation_puts_every_shape_on_every_lane() {
         Store::open(&bad.0, opts(Placement::Shapes(0))),
         Err(Error::Options(_))
     ));
+}
+
+/// `row_json` writes the same text as `row(..).to_json()`, from memtables,
+/// from tiles, and from both mixed.
+#[test]
+fn row_json_matches_the_view() {
+    for placement in PLACEMENTS {
+        let dir = TempDir::new(&format!("rowjson-{placement}"));
+        let db = Store::open(&dir.0, opts(placement)).unwrap();
+        let mut tx = Tx::new();
+        tx.set("c/1", "plan", "pro")
+            .set("c/1", "balance", 12.5)
+            .set_doc(
+                "c/1",
+                "ticket",
+                json(
+                    r#"{"status":"open","items":[{"sku":"a\"b","n":2},{}],"tags":[],"note":null}"#,
+                ),
+            )
+            .set("c/1", "tags[10]", "ten")
+            .set("c/1", "tags[2]", "two")
+            .set("c/1", "we\\.ird\\[key\\]", true)
+            .link("c/1", "bought", "p/9")
+            .link("c/1", "bought", "p/10")
+            .link_with("c/1", "knows", "c/2", 0.5)
+            .set_vector("c/1", "embedding", vec![0.2, -1.5, 3.0])
+            .record("c/1", "usage", 9, 1)
+            .record("c/1", "usage", 10, 2);
+        db.commit(tx).unwrap();
+        let same = |db: &Store| {
+            let view = db.row("c/1").unwrap().to_json().to_string();
+            assert_eq!(db.row_json("c/1").unwrap(), view, "{placement}");
+        };
+        same(&db);
+        db.seal().unwrap();
+        same(&db);
+        let mut tx = Tx::new();
+        tx.set("c/1", "ticket.items[0].n", 3)
+            .remove("c/1", "tags[2]")
+            .unlink("c/1", "bought", "p/10");
+        db.commit(tx).unwrap();
+        same(&db);
+        assert!(db.row_json("nobody").is_none());
+        assert!(
+            db.row_json("p/9").is_none(),
+            "an edge target alone has no cells"
+        );
+    }
+}
+
+/// Logs of earlier versions are one file, `wal.log`: it is replayed and
+/// deleted by the first seal.
+#[test]
+fn a_single_file_log_of_earlier_versions_is_read() {
+    let dir = TempDir::new("legacy");
+    {
+        let db = Store::open(&dir.0, opts(Placement::Diagonal)).unwrap();
+        let mut tx = Tx::new();
+        tx.set("a", "x", 1);
+        db.commit(tx).unwrap();
+    }
+    fs::rename(dir.0.join("wal-0000000001.log"), dir.0.join("wal.log")).unwrap();
+    {
+        let db = Store::open(&dir.0, opts(Placement::Diagonal)).unwrap();
+        assert_eq!(db.get("a", "x").unwrap(), Some(Value::Int(1)));
+        let mut tx = Tx::new();
+        tx.set("b", "x", 2);
+        db.commit(tx).unwrap();
+    }
+    let db = Store::open(&dir.0, opts(Placement::Diagonal)).unwrap();
+    assert_eq!(db.get("a", "x").unwrap(), Some(Value::Int(1)));
+    assert_eq!(db.get("b", "x").unwrap(), Some(Value::Int(2)));
+    db.seal().unwrap();
+    assert!(!dir.0.join("wal.log").exists());
+    drop(db);
+    let db = Store::open(&dir.0, opts(Placement::Diagonal)).unwrap();
+    assert_eq!(db.get("a", "x").unwrap(), Some(Value::Int(1)));
+    assert_eq!(db.get("b", "x").unwrap(), Some(Value::Int(2)));
 }
