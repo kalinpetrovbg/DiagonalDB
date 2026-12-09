@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/diagonal-core", "crates/diagonal-bench"]
+members = ["crates/diagonal-core", "crates/diagonal-store", "crates/diagonal-bench"]
 
 [workspace.package]
 version = "0.0.1"

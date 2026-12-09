@@ -9,3 +9,4 @@ publish = false
 
 [dependencies]
 diagonal-core = { path = "../diagonal-core" }
+diagonal-store = { path = "../diagonal-store" }

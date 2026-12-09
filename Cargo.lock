@@ -7,8 +7,13 @@ name = "diagonal-bench"
 version = "0.0.1"
 dependencies = [
  "diagonal-core",
+ "diagonal-store",
 ]
 
 [[package]]
 name = "diagonal-core"
+version = "0.0.1"
+
+[[package]]
+name = "diagonal-store"
 version = "0.0.1"

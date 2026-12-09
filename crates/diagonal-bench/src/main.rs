@@ -11,11 +11,13 @@
 //! cargo run --release -p diagonal-bench -- parity2  # row, column and row+column parity
 //! cargo run --release -p diagonal-bench -- writes   # ingest cost of each redundancy scheme
 //! cargo run --release -p diagonal-bench -- graph    # power-law graph as an entity x entity matrix
+//! cargo run --release -p diagonal-bench -- engine   # the real storage engine on agent-memory data
 //! cargo run --release -p diagonal-bench -- --quick # smaller runs
 //! ```
 //!
 //! Output is Markdown, ready to paste into docs.
 
+mod engine;
 mod fault;
 mod graph;
 mod phase0d;
@@ -516,7 +518,8 @@ fn main() {
         || has("failover")
         || has("parity2")
         || has("writes")
-        || has("graph");
+        || has("graph")
+        || has("engine");
     if !any_mode || has("sim") {
         println!("# DiagonalDB phase 0 results\n");
         run_sim(scale);
@@ -541,6 +544,9 @@ fn main() {
     }
     if !any_mode || has("graph") {
         run_graph(scale);
+    }
+    if !any_mode || has("engine") {
+        engine::run(scale);
     }
     if !any_mode || has("bands-real") {
         let kinds = band_kinds(8);
