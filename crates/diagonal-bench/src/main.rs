@@ -11,7 +11,8 @@
 //! cargo run --release -p diagonal-bench -- parity2  # row, column and row+column parity
 //! cargo run --release -p diagonal-bench -- writes   # ingest cost of each redundancy scheme
 //! cargo run --release -p diagonal-bench -- graph    # power-law graph as an entity x entity matrix
-//! cargo run --release -p diagonal-bench -- engine   # the real storage engine on agent-memory data
+//! cargo run --release -p diagonal-bench -- engine   # the real storage engine on scalar data
+//! cargo run --release -p diagonal-bench -- paired   # pair reconciliation under different placements
 //! cargo run --release -p diagonal-bench -- hot      # many writers on a few hot entities
 //! cargo run --release -p diagonal-bench -- placement # Phase 1f: does the diagonal earn its place?
 //! cargo run --release -p diagonal-bench -- --quick # smaller runs
@@ -23,10 +24,7 @@ mod engine;
 mod fault;
 mod graph;
 mod hot;
-#[cfg(feature = "postgres")]
-mod pgcompare;
-#[cfg(feature = "postgres")]
-mod pghot;
+mod paired;
 mod phase0d;
 mod placement;
 mod real;
@@ -63,7 +61,7 @@ pub(crate) const COST_MODELS: [CostModel; 4] = [
         cell_bytes: 8.0,
     },
     CostModel {
-        name: "lane = cluster node (4 KB cells: embeddings, documents)",
+        name: "lane = cluster node (4 KB cells)",
         request_us: 100.0,
         run_us: 0.08,
         byte_us: 0.001,
@@ -529,8 +527,7 @@ fn main() {
         || has("graph")
         || has("engine")
         || has("hot")
-        || has("postgres")
-        || has("postgres-hot")
+        || has("paired")
         || has("placement");
     if !any_mode || has("sim") {
         println!("# DiagonalDB phase 0 results\n");
@@ -560,28 +557,14 @@ fn main() {
     if !any_mode || has("engine") {
         engine::run(scale);
     }
-    let conn = args
-        .iter()
-        .position(|a| a == "--pg")
-        .and_then(|i| args.get(i + 1))
-        .map_or(
-            "host=/var/run/postgresql user=postgres dbname=postgres",
-            |s| s.as_str(),
-        );
-    if has("postgres") {
-        #[cfg(feature = "postgres")]
-        pgcompare::run(scale, conn);
-        #[cfg(not(feature = "postgres"))]
-        eprintln!("the postgres mode needs --features postgres (server: {conn})");
+    if has("paired") {
+        paired::run(scale);
     }
     if has("placement") {
         placement::run();
     }
     if has("hot") {
-        hot::run(scale, None);
-    }
-    if has("postgres-hot") {
-        hot::run(scale, Some(conn));
+        hot::run(scale);
     }
     if !any_mode || has("bands-real") {
         let kinds = band_kinds(8);

@@ -2,13 +2,13 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::PathBuf;
 
-use diagonal_store::{Durability, Error, Json, Key, Options, Placement, Shape, Store, Tx, Value};
+use diagonal_store::{Durability, Error, Options, Placement, Store, Tx, Value};
 
 const PLACEMENTS: [Placement; 4] = [
     Placement::Diagonal,
     Placement::Banded(2),
     Placement::ByRow,
-    Placement::Shapes(1),
+    Placement::PairHash,
 ];
 
 struct TempDir(PathBuf);
@@ -38,134 +38,34 @@ fn opts(placement: Placement) -> Options {
     }
 }
 
-fn json(text: &str) -> Json {
-    Json::parse(text).unwrap()
-}
-
 #[test]
-fn fields_documents_and_edges_in_one_matrix() {
+fn literal_columns_are_independent() {
     for placement in PLACEMENTS {
-        let dir = TempDir::new(&format!("mixed-{placement}"));
+        let dir = TempDir::new(&format!("plain-{placement}"));
         let db = Store::open(&dir.0, opts(placement)).unwrap();
-        let ticket = json(r#"{"status":"open","items":[{"sku":"A7","qty":2}],"tags":[]}"#);
         let mut tx = Tx::new();
-        tx.set("customer/42", "name", "Ana")
-            .set("customer/42", "plan", "pro")
-            .set("customer/42", "balance", 120)
-            .set_doc("customer/42", "ticket", ticket.clone())
-            .link("customer/42", "bought", "product/9")
-            .link_with("customer/7", "bought", "product/9", 3)
-            .set("customer/7", "balance", 30.5)
-            .link("customer/42", "referred", "customer/7");
+        tx.set("a", "p", 0)
+            .set("a", "p.x", 1)
+            .set("a", "p[0]", Value::Null)
+            .set("b", "p.x", 2.5)
+            .remove("a", "p")
+            .set("a", "p.x", 3);
         db.commit(tx).unwrap();
-
+        let row = db.row("a").unwrap();
+        assert_eq!(row.fields.len(), 2);
+        assert_eq!(row.fields["p[0]"], Value::Null);
+        assert_eq!(db.get("a", "p").unwrap(), None);
         assert_eq!(
-            db.get("customer/42", "plan").unwrap(),
-            Some(Value::from("pro"))
+            db.column("p.x").unwrap(),
+            vec![("a".into(), Value::Int(3)), ("b".into(), Value::Float(2.5))]
         );
+        let a = db.aggregate("p.x").unwrap();
         assert_eq!(
-            db.get("customer/42", "ticket.items[0].sku").unwrap(),
-            Some(Value::from("A7"))
+            (a.count, a.sum, a.min, a.max),
+            (2, 5.5, Some(2.5), Some(3.0))
         );
-        assert_eq!(
-            db.document("customer/42", "ticket").unwrap(),
-            Some(ticket.clone())
-        );
-
-        let view = db.row("customer/42").unwrap();
-        assert_eq!(view.fields.get("name"), Some(&Json::Str("Ana".into())));
-        assert_eq!(view.fields.get("ticket"), Some(&ticket));
-        assert_eq!(view.edges["bought"], vec!["product/9".to_string()]);
-        assert_eq!(view.edges["referred"], vec!["customer/7".to_string()]);
-        assert!(view.to_json().to_string().contains(r#""id":"customer/42""#));
-
-        assert_eq!(
-            db.in_edges("product/9", "bought"),
-            vec!["customer/42".to_string(), "customer/7".to_string()]
-        );
-        assert_eq!(
-            db.out_edges("customer/7", Some("bought")),
-            vec![("bought".into(), "product/9".into(), Value::Int(3))]
-        );
-        assert_eq!(db.out_edges("customer/42", None).len(), 2);
-        assert!(
-            db.row("product/9").is_none(),
-            "{placement}: no cells of its own"
-        );
-
-        let agg = db.aggregate("balance").unwrap();
-        assert_eq!(agg.count, 2);
-        assert_eq!(agg.sum, 150.5);
-        assert_eq!(agg.min, Some(30.5));
-        assert_eq!(agg.max, Some(120.0));
-        assert_eq!(
-            db.column("plan").unwrap(),
-            vec![("customer/42".into(), Value::from("pro"))]
-        );
-        assert_eq!(db.aggregate("missing").unwrap().count, 0);
+        assert!(db.diagonal("a").is_err());
     }
-}
-
-#[test]
-fn writes_replace_whole_subtrees() {
-    let dir = TempDir::new("subtrees");
-    let db = Store::open(&dir.0, opts(Placement::Diagonal)).unwrap();
-    let e = "user/1";
-    let mut tx = Tx::new();
-    tx.set_doc(e, "p", json(r#"{"a":1,"b":{"c":2}}"#));
-    db.commit(tx).unwrap();
-
-    let mut tx = Tx::new();
-    tx.set_doc(e, "p", json(r#"{"a":3}"#));
-    db.commit(tx).unwrap();
-    assert_eq!(db.document(e, "p").unwrap(), Some(json(r#"{"a":3}"#)));
-    assert_eq!(db.get(e, "p.b.c").unwrap(), None);
-
-    let mut tx = Tx::new();
-    tx.set(e, "p", "closed");
-    db.commit(tx).unwrap();
-    assert_eq!(
-        db.document(e, "p").unwrap(),
-        Some(Json::Str("closed".into()))
-    );
-
-    // A child replaces a scalar ancestor.
-    let mut tx = Tx::new();
-    tx.set(e, "p.x", 1);
-    db.commit(tx).unwrap();
-    assert_eq!(db.document(e, "p").unwrap(), Some(json(r#"{"x":1}"#)));
-
-    // Later operations in one transaction see earlier ones.
-    let mut tx = Tx::new();
-    tx.set_doc(e, "q", json(r#"{"a":1}"#))
-        .set(e, "q.b", 2)
-        .remove(e, "p");
-    db.commit(tx).unwrap();
-    assert_eq!(db.document(e, "q").unwrap(), Some(json(r#"{"a":1,"b":2}"#)));
-    assert_eq!(db.document(e, "p").unwrap(), None);
-    assert_eq!(db.row(e).unwrap().fields, json(r#"{"q":{"a":1,"b":2}}"#));
-
-    // Unlink removes the edge from both directions.
-    let mut tx = Tx::new();
-    tx.link(e, "follows", "user/2");
-    db.commit(tx).unwrap();
-    let mut tx = Tx::new();
-    tx.unlink(e, "follows", "user/2");
-    db.commit(tx).unwrap();
-    assert!(db.in_edges("user/2", "follows").is_empty());
-    assert!(db.out_edges(e, Some("follows")).is_empty());
-}
-
-#[test]
-fn a_bad_path_changes_nothing() {
-    let dir = TempDir::new("badpath");
-    let db = Store::open(&dir.0, opts(Placement::Diagonal)).unwrap();
-    let mut tx = Tx::new();
-    tx.set("a", "ok", 1).set("b", "bad[", 2);
-    assert!(matches!(db.commit(tx), Err(Error::Path(_))));
-    assert_eq!(db.stats().entities, 0);
-    assert_eq!(db.stats().wal_bytes, 0);
-    assert!(db.get("x", "a[").is_err());
 }
 
 /// Random writes and deletes, sealed, compacted and reopened, checked
@@ -321,9 +221,7 @@ fn replaying_an_already_sealed_log_is_harmless() {
     let wal = dir.0.join("wal-0000000001.log");
     let db = Store::open(&dir.0, opts(Placement::Diagonal)).unwrap();
     let mut tx = Tx::new();
-    tx.set("a", "x", 1)
-        .link("a", "knows", "b")
-        .set("b", "y", "z");
+    tx.set("a", "x", 1).set("a", "note", "b").set("b", "y", "z");
     db.commit(tx).unwrap();
     let mut tx = Tx::new();
     tx.remove("b", "y");
@@ -335,7 +233,7 @@ fn replaying_an_already_sealed_log_is_harmless() {
     let db = Store::open(&dir.0, opts(Placement::Diagonal)).unwrap();
     assert_eq!(db.get("a", "x").unwrap(), Some(Value::Int(1)));
     assert_eq!(db.get("b", "y").unwrap(), None);
-    assert_eq!(db.in_edges("b", "knows"), vec!["a".to_string()]);
+    assert_eq!(db.get("a", "note").unwrap(), Some(Value::from("b")));
     assert_eq!(db.stats().entities, 2);
     let mut tx = Tx::new();
     tx.set("c", "x", 3);
@@ -396,7 +294,7 @@ fn the_diagonal_spreads_a_wide_entity() {
         let db = Store::open(&dir.0, opts(placement)).unwrap();
         let mut tx = Tx::new();
         for i in 0..1000 {
-            tx.link("hub", "links", &format!("n/{i}"));
+            tx.set("hub", &format!("n/{i}"), i);
         }
         db.commit(tx).unwrap();
         db.seal().unwrap();
@@ -407,158 +305,7 @@ fn the_diagonal_spreads_a_wide_entity() {
             "{placement}: {}",
             stats.imbalance()
         );
-        assert_eq!(db.out_edges("hub", None).len(), 1000);
-    }
-}
-
-/// All five shapes of one entity, read back by row, by shape and by key.
-#[test]
-fn five_shapes_by_row_and_by_column() {
-    for placement in PLACEMENTS {
-        let dir = TempDir::new(&format!("shapes-{placement}"));
-        let db = Store::open(&dir.0, opts(placement)).unwrap();
-        let mut tx = Tx::new();
-        for (i, name) in ["c/1", "c/2", "c/3"].iter().enumerate() {
-            let x = i as f32;
-            tx.set(name, "plan", "pro")
-                .set_doc(name, "ticket", json(r#"{"status":"open"}"#))
-                .link(name, "bought", "p/9")
-                .set_vector(name, "embedding", vec![1.0, x, 0.0])
-                .record(name, "usage", 20_000, 10 * (i as i64 + 1))
-                .record(name, "usage", 20_001, 5);
-        }
-        db.commit(tx).unwrap();
-        for round in 0..2 {
-            let row = db.row("c/2").unwrap();
-            assert_eq!(
-                row.fields,
-                json(r#"{"plan":"pro","ticket":{"status":"open"}}"#)
-            );
-            assert_eq!(row.edges["bought"], vec!["p/9".to_string()]);
-            assert_eq!(row.vectors["embedding"], vec![1.0, 1.0, 0.0]);
-            assert_eq!(row.history["usage"][&20_000], Value::Int(20));
-            assert!(row
-                .to_json()
-                .to_string()
-                .contains(r#""history":{"usage":{"20000":20,"20001":5}}"#));
-
-            let graph = db.shape(Shape::Graph);
-            assert_eq!(graph.len(), 3, "{placement}");
-            assert!(graph
-                .iter()
-                .all(|v| v.fields == json("{}") && v.vectors.is_empty()));
-            let json_shape = db.shape(Shape::Json);
-            assert_eq!(
-                json_shape[0].fields,
-                json(r#"{"ticket":{"status":"open"}}"#)
-            );
-            assert_eq!(db.shape(Shape::Table)[2].fields, json(r#"{"plan":"pro"}"#));
-
-            assert_eq!(
-                db.history("c/3", "usage"),
-                vec![(20_000, Value::Int(30)), (20_001, Value::Int(5))]
-            );
-            let day = Key::Series {
-                name: "usage".into(),
-                bucket: 20_000,
-            };
-            assert_eq!(db.aggregate_of(&day).sum, 60.0);
-            assert_eq!(db.column_of(&day).len(), 3);
-
-            let near = db.nearest("embedding", &[1.0, 2.0, 0.0], 2);
-            assert_eq!(near[0].0, "c/3", "{placement}");
-            assert!((near[0].1 - 1.0).abs() < 1e-6);
-            assert_eq!(near[1].0, "c/2");
-            assert!(
-                db.nearest("embedding", &[1.0], 5).is_empty(),
-                "length mismatch"
-            );
-            if round == 0 {
-                db.seal().unwrap();
-            }
-        }
-    }
-}
-
-/// The shape rotation: a row uses 5 adjacent lanes, one per shape, and
-/// every lane ends up holding every shape.
-#[test]
-fn the_shape_rotation_puts_every_shape_on_every_lane() {
-    let dir = TempDir::new("rotation");
-    let mut o = opts(Placement::Shapes(1));
-    o.lanes = 8;
-    let db = Store::open(&dir.0, o).unwrap();
-    let mut tx = Tx::new();
-    for e in 0..40 {
-        let name = format!("e/{e}");
-        tx.set(&name, "plan", 1)
-            .set(&name, "doc.a", 2)
-            .link(&name, "knows", "e/0")
-            .set_vector(&name, "v", vec![1.0])
-            .record(&name, "h", 1, 3);
-    }
-    db.commit(tx).unwrap();
-    db.seal().unwrap();
-    let stats = db.stats();
-    // 40 entities × 5 cells, spread evenly over 8 lanes.
-    assert_eq!(stats.cells(), 200);
-    assert!(stats.imbalance() < 1.01, "{}", stats.imbalance());
-    // Every shape is present on every lane: each shape read touches all lanes.
-    for shape in Shape::ALL {
-        assert_eq!(db.shape(shape).len(), 40, "{shape}");
-    }
-    let bad = TempDir::new("rotation-bad");
-    assert!(matches!(
-        Store::open(&bad.0, opts(Placement::Shapes(0))),
-        Err(Error::Options(_))
-    ));
-}
-
-/// `row_json` writes the same text as `row(..).to_json()`, from memtables,
-/// from tiles, and from both mixed.
-#[test]
-fn row_json_matches_the_view() {
-    for placement in PLACEMENTS {
-        let dir = TempDir::new(&format!("rowjson-{placement}"));
-        let db = Store::open(&dir.0, opts(placement)).unwrap();
-        let mut tx = Tx::new();
-        tx.set("c/1", "plan", "pro")
-            .set("c/1", "balance", 12.5)
-            .set_doc(
-                "c/1",
-                "ticket",
-                json(
-                    r#"{"status":"open","items":[{"sku":"a\"b","n":2},{}],"tags":[],"note":null}"#,
-                ),
-            )
-            .set("c/1", "tags[10]", "ten")
-            .set("c/1", "tags[2]", "two")
-            .set("c/1", "we\\.ird\\[key\\]", true)
-            .link("c/1", "bought", "p/9")
-            .link("c/1", "bought", "p/10")
-            .link_with("c/1", "knows", "c/2", 0.5)
-            .set_vector("c/1", "embedding", vec![0.2, -1.5, 3.0])
-            .record("c/1", "usage", 9, 1)
-            .record("c/1", "usage", 10, 2);
-        db.commit(tx).unwrap();
-        let same = |db: &Store| {
-            let view = db.row("c/1").unwrap().to_json().to_string();
-            assert_eq!(db.row_json("c/1").unwrap(), view, "{placement}");
-        };
-        same(&db);
-        db.seal().unwrap();
-        same(&db);
-        let mut tx = Tx::new();
-        tx.set("c/1", "ticket.items[0].n", 3)
-            .remove("c/1", "tags[2]")
-            .unlink("c/1", "bought", "p/10");
-        db.commit(tx).unwrap();
-        same(&db);
-        assert!(db.row_json("nobody").is_none());
-        assert!(
-            db.row_json("p/9").is_none(),
-            "an edge target alone has no cells"
-        );
+        assert_eq!(db.row("hub").unwrap().fields.len(), 1000);
     }
 }
 
@@ -590,4 +337,163 @@ fn a_single_file_log_of_earlier_versions_is_read() {
     let db = Store::open(&dir.0, opts(Placement::Diagonal)).unwrap();
     assert_eq!(db.get("a", "x").unwrap(), Some(Value::Int(1)));
     assert_eq!(db.get("b", "x").unwrap(), Some(Value::Int(2)));
+}
+
+#[test]
+fn the_diagonal_is_derived_and_private_index_cells_are_invisible() {
+    for placement in PLACEMENTS {
+        let dir = TempDir::new(&format!("paired-{placement}"));
+        let db = Store::open_paired(&dir.0, opts(placement)).unwrap();
+        assert_eq!(db.get("A", "A").unwrap(), None);
+        let mut tx = Tx::new();
+        tx.set("A", "B", "14:00")
+            .set("B", "A", "15:00")
+            .set("C", "A", Value::Null)
+            .set("D", "A", 1)
+            .set("A", "D", 0)
+            .set("A", "D", 1);
+        db.commit(tx).unwrap();
+        assert_eq!(db.row_id("A"), db.column_id("A"));
+        assert_eq!(db.get("A", "A").unwrap(), Some(2.into()));
+        assert_eq!(db.get("D", "D").unwrap(), Some(0.into()));
+        let diffs = db.diagonal("A").unwrap();
+        assert_eq!(
+            diffs.iter().map(|d| d.peer.as_str()).collect::<Vec<_>>(),
+            ["B", "C"]
+        );
+        assert_eq!(diffs[0].values.forward, Some("14:00".into()));
+        assert_eq!(diffs[0].values.reverse, Some("15:00".into()));
+        assert_eq!(diffs[1].values.forward, None);
+        assert_eq!(diffs[1].values.reverse, Some(Value::Null));
+        assert_eq!(db.mirror("C", "A").unwrap().forward, Some(Value::Null));
+        assert_eq!(db.cell_ids().len(), 9);
+        assert_eq!(db.row("A").unwrap().fields.len(), 3);
+        assert_eq!(db.column("A").unwrap().len(), 4);
+        let mut bad = Tx::new();
+        bad.set("X", "Y", 3).remove("A", "A");
+        assert!(matches!(db.commit(bad), Err(Error::Invalid(_))));
+        assert_eq!(db.row_id("X"), None);
+        let mut bad = Tx::new();
+        bad.set("A", "A", 0);
+        assert!(db.commit(bad).is_err());
+        assert_eq!(db.get("A", "A").unwrap(), Some(2.into()));
+        let mut tx = Tx::new();
+        tx.set("A", "B", "15:00").remove("C", "A").remove("C", "A");
+        db.commit(tx).unwrap();
+        for n in ["A", "B", "C", "D"] {
+            assert_eq!(db.get(n, n).unwrap(), Some(0.into()));
+            assert!(db.diagonal(n).unwrap().is_empty());
+        }
+        drop(db);
+        assert!(matches!(
+            Store::open(&dir.0, opts(placement)),
+            Err(Error::Options(_))
+        ));
+    }
+}
+
+/// Independently recompute the full matrix transpose after batches containing
+/// both directions, repeated edits, matched nulls, missing values and deletes.
+#[test]
+fn paired_index_matches_a_full_scan_through_seals_and_recovery() {
+    const N: usize = 11;
+    let names: Vec<_> = (0..N).map(|i| format!("p{i:02}")).collect();
+    for placement in PLACEMENTS {
+        let dir = TempDir::new(&format!("oracle-{placement}"));
+        let o = opts(placement);
+        let mut db = Store::open_paired(&dir.0, o).unwrap();
+        let mut expected = vec![vec![None; N]; N];
+        let mut seed = 43_u64;
+        let mut next = |n: usize| {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
+            (seed >> 32) as usize % n
+        };
+        for round in 0..60 {
+            let mut tx = Tx::new();
+            for _ in 0..28 {
+                let i = next(N);
+                let j = (i + 1 + next(N - 1)) % N;
+                let v = match next(6) {
+                    0 | 1 => None,
+                    2 => Some(Value::Null),
+                    3 => Some(Value::Float(1.0)),
+                    n => Some(Value::Int(n as i64 - 3)),
+                };
+                match &v {
+                    Some(v) => tx.set(&names[i], &names[j], v.clone()),
+                    None => tx.remove(&names[i], &names[j]),
+                };
+                expected[i][j] = v;
+            }
+            db.commit(tx).unwrap();
+            if round % 4 == 0 {
+                db.seal().unwrap();
+            }
+            if round % 13 == 0 {
+                db.compact().unwrap();
+            }
+            if round % 7 == 0 {
+                drop(db);
+                db = Store::open_paired(&dir.0, o).unwrap();
+            }
+            for (i, name) in names.iter().enumerate() {
+                let peers: Vec<_> = (0..N)
+                    .filter(|&j| expected[i][j] != expected[j][i])
+                    .collect();
+                let got = db.diagonal(name).unwrap();
+                assert_eq!(got.len(), peers.len(), "{placement} round {round} / {name}");
+                if expected[i].iter().any(Option::is_some)
+                    || expected.iter().any(|r| r[i].is_some())
+                {
+                    assert_eq!(
+                        db.get(name, name).unwrap(),
+                        Some(Value::Int(peers.len() as i64))
+                    );
+                }
+                for (d, j) in got.iter().zip(peers) {
+                    assert_eq!(d.peer, names[j]);
+                    assert_eq!(d.values.forward, expected[i][j]);
+                    assert_eq!(d.values.reverse, expected[j][i]);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn paired_aggregates_measure_statements_and_skip_counts() {
+    let dir = TempDir::new("paired-aggregate");
+    let o = opts(Placement::Diagonal);
+    let db = Store::open_paired(&dir.0, o).unwrap();
+    let mut tx = Tx::new();
+    tx.set("A", "B", 170)
+        .set("C", "B", 120)
+        .set("D", "B", 190)
+        .remove("D", "B");
+    db.commit(tx).unwrap();
+    assert_eq!(db.get("B", "B").unwrap(), Some(2.into()));
+    let values = db.aggregate("B").unwrap();
+    assert_eq!((values.count, values.sum), (2, 290.0));
+    assert_eq!(db.get("D", "D").unwrap(), Some(0.into()));
+    assert_eq!(db.get("D", "B").unwrap(), None);
+    drop(db);
+    let db = Store::open_paired(&dir.0, o).unwrap();
+    assert_eq!(db.get("D", "D").unwrap(), Some(0.into()));
+    assert_eq!(db.diagonal("B").unwrap().len(), 2);
+}
+
+#[test]
+fn mirrored_pairs_share_one_lane_and_dense_runs_cover_every_lane() {
+    for n in [3, 8, 15] {
+        for a in 0..n as u32 {
+            let mut visits = vec![0; n];
+            for b in 0..n as u32 {
+                for p in [Placement::Diagonal, Placement::PairHash] {
+                    assert_eq!(p.lane(n, a, b), p.lane(n, b, a));
+                }
+                visits[Placement::Diagonal.lane(n, a, b)] += 1;
+            }
+            assert_eq!(visits, vec![1; n]);
+        }
+    }
 }

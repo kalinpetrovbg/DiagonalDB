@@ -7,10 +7,8 @@ pub enum Error {
     Io(std::io::Error),
     /// A file on disk does not have the expected format or checksum.
     Corrupt(String),
-    /// Text passed as JSON is not valid JSON.
-    Json(String),
-    /// A field path is not valid (see [`crate::json::parse_path`]).
-    Path(String),
+    /// The requested operation is not valid for this matrix.
+    Invalid(String),
     /// The options do not describe a valid layout.
     Options(String),
     /// An earlier write failed half-way; reopen the store to recover.
@@ -22,8 +20,7 @@ impl fmt::Display for Error {
         match self {
             Error::Io(e) => write!(f, "I/O error: {e}"),
             Error::Corrupt(m) => write!(f, "corrupt data: {m}"),
-            Error::Json(m) => write!(f, "invalid JSON: {m}"),
-            Error::Path(m) => write!(f, "invalid path: {m}"),
+            Error::Invalid(m) => write!(f, "invalid operation: {m}"),
             Error::Options(m) => write!(f, "invalid options: {m}"),
             Error::Poisoned => f.write_str("an earlier write failed; reopen the store"),
         }

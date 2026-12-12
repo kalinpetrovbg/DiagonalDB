@@ -48,7 +48,7 @@ reads that were degraded.
 | parity k=6 p=2 | 1 down | 11.2k/s · 3.21ms · 1.19× · 77% | 7.7k/s · 11.40ms · 1.20× · 76% | 233/s · 137.43ms · 1.28× |
 | parity k=6 p=2 | 2 down | 10.0k/s · 3.21ms · 1.33× · 88% | 5.8k/s · 17.89ms · 1.33× · 87% | 134/s · 238.10ms · 1.33× |
 
-With 4 KB cells (embeddings, documents) the picture is the same: point
+With 4 KB cells the picture is the same: point
 reads lose 35% with 3 copies and 17% with parity k=4 after one failure;
 degraded scans drop 5× with parity against 1.8× with copies. Full output:
 `cargo run --release -p diagonal-bench -- failover`.

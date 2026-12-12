@@ -3,10 +3,7 @@ use std::fmt;
 use crate::codec::{corrupt, put_str, put_varint, unzigzag, zigzag, Reader};
 use crate::error::Result;
 
-/// The value of one cell of the Entity Matrix.
-///
-/// `EmptyObject` and `EmptyArray` keep `{}` and `[]` inside JSON documents,
-/// which have no leaves of their own.
+/// One scalar value. A missing cell is distinct from an explicit null.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Value {
     Null,
@@ -14,10 +11,6 @@ pub enum Value {
     Int(i64),
     Float(f64),
     Str(String),
-    EmptyObject,
-    EmptyArray,
-    /// An embedding, stored as one cell.
-    Vector(Vec<f32>),
 }
 
 /// Cell tag of a deleted cell (a tombstone) in the log and in tiles.
@@ -29,13 +22,6 @@ impl Value {
         match self {
             Value::Int(i) => Some(*i as f64),
             Value::Float(f) => Some(*f),
-            _ => None,
-        }
-    }
-
-    pub fn as_vector(&self) -> Option<&[f32]> {
-        match self {
-            Value::Vector(v) => Some(v),
             _ => None,
         }
     }
@@ -64,15 +50,6 @@ impl Value {
                 buf.push(5);
                 put_str(buf, s);
             }
-            Value::EmptyObject => buf.push(6),
-            Value::EmptyArray => buf.push(7),
-            Value::Vector(v) => {
-                buf.push(8);
-                put_varint(buf, v.len() as u64);
-                for x in v {
-                    buf.extend_from_slice(&x.to_le_bytes());
-                }
-            }
         }
     }
 
@@ -84,20 +61,6 @@ impl Value {
             3 => Value::Int(unzigzag(r.varint()?)),
             4 => Value::Float(r.f64()?),
             5 => Value::Str(r.str()?),
-            6 => Value::EmptyObject,
-            7 => Value::EmptyArray,
-            8 => {
-                let n = r.usize()?;
-                let bytes = r.bytes(n.checked_mul(4).ok_or_else(|| corrupt("vector too long"))?)?;
-                Value::Vector(
-                    bytes
-                        .as_chunks::<4>()
-                        .0
-                        .iter()
-                        .map(|b| f32::from_le_bytes(*b))
-                        .collect(),
-                )
-            }
             _ => return Err(corrupt("unknown value tag")),
         })
     }
@@ -120,7 +83,13 @@ pub(crate) fn decode_cell(r: &mut Reader) -> Result<Option<Value>> {
 
 impl fmt::Display for Value {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}", crate::json::Json::from(self.clone()))
+        match self {
+            Value::Null => f.write_str("null"),
+            Value::Bool(v) => v.fmt(f),
+            Value::Int(v) => v.fmt(f),
+            Value::Float(v) => v.fmt(f),
+            Value::Str(v) => v.fmt(f),
+        }
     }
 }
 
@@ -154,12 +123,6 @@ impl From<f64> for Value {
     }
 }
 
-impl From<Vec<f32>> for Value {
-    fn from(v: Vec<f32>) -> Self {
-        Value::Vector(v)
-    }
-}
-
 impl From<bool> for Value {
     fn from(b: bool) -> Self {
         Value::Bool(b)
@@ -179,9 +142,6 @@ mod tests {
             Some(Value::Int(-42)),
             Some(Value::Float(2.5)),
             Some(Value::Str("héllo".into())),
-            Some(Value::EmptyObject),
-            Some(Value::EmptyArray),
-            Some(Value::Vector(vec![0.5, -1.25, 3.0])),
             None,
         ];
         let mut buf = Vec::new();

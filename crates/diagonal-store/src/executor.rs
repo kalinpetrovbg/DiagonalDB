@@ -1,7 +1,7 @@
 //! One executor thread per lane.
 //!
 //! Every lane has a thread of its own that runs the work sent to that lane:
-//! column scans, aggregates, vector search, and building tiles when the
+//! column scans, aggregates, and building tiles when the
 //! store seals or compacts. A lane is then a unit of parallelism, as in the
 //! Phase 0 executor: a query over a column runs on every lane at once, and
 //! concurrent queries queue per lane instead of each spawning threads.

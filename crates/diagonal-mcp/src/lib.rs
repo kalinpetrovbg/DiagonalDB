@@ -1,22 +1,18 @@
-//! A Model Context Protocol server over the DiagonalDB store.
-//!
-//! An AI agent (Claude, or any MCP client) starts `diagonaldb-mcp` and talks
-//! to it with JSON-RPC 2.0 messages, one per line, over stdin and stdout. The
-//! server offers the store's operations as tools: `row` and `column` (the
-//! two directions of the Entity Matrix), `shape`, `get`, `write`,
-//! `in_edges`, `out_edges`, `aggregate`, `nearest`, `history` and `stats`.
+//! Stdio MCP server for scalar matrices. The wire format stays in this crate.
+mod wire;
 
+use diagonal_store::{Mirror, Store, Tx, Value};
 use std::collections::BTreeMap;
-
-use diagonal_store::{Json, Key, Shape, Store, Tx, Value};
+pub use wire::Json;
 
 const TOOLS: &str = include_str!("tools.json");
 const DEFAULT_PROTOCOL: &str = "2025-06-18";
-const INSTRUCTIONS: &str = "DiagonalDB keeps every entity's table fields, JSON documents, \
-graph edges, embeddings and history in one matrix. Read one entity whole with `row`; read one \
-field or one shape across all entities with `column` or `shape`; follow relationships with \
-`in_edges` and `out_edges`; find similar entities with `nearest`; write with `write` (atomic). \
-Entity ids are free-form strings such as \"customer/42\".";
+const INSTRUCTIONS: &str =
+    "Each cell holds a scalar. Names are literal. Use write for atomic edits.";
+const PAIRED_INSTRUCTIONS: &str =
+    "Each cell holds a scalar. Names are literal. Use write for atomic edits. \
+In this matrix the axes share names. The diagonal is a read-only count of differences. \
+Use mirror for both directions and diagonal to list the differences for one name.";
 
 pub struct Server {
     db: Store,
@@ -59,77 +55,58 @@ fn opt_usize(args: &Json, key: &str, default: usize) -> usize {
         .unwrap_or(default)
 }
 
-fn floats(args: &Json, key: &str) -> Result<Vec<f32>, String> {
-    args.get(key)
-        .and_then(Json::as_array)
-        .ok_or_else(|| format!("`{key}` must be an array of numbers"))?
-        .iter()
-        .map(|x| {
-            x.as_f64()
-                .map(|f| f as f32)
-                .ok_or_else(|| format!("`{key}` must contain only numbers"))
-        })
-        .collect()
-}
-
-/// A JSON value as a single cell value; objects and arrays become their text.
-fn scalar(v: &Json) -> Value {
-    match v {
-        Json::Null => Value::Null,
-        Json::Bool(b) => Value::Bool(*b),
-        Json::Int(i) => Value::Int(*i),
-        Json::Float(f) => Value::Float(*f),
-        Json::Str(t) => Value::Str(t.clone()),
-        other => Value::Str(other.to_string()),
-    }
-}
-
 fn add_op(tx: &mut Tx, op: &Json) -> Result<(), String> {
-    let kind = req_str(op, "op")?;
-    let entity = req_str(op, "entity")?;
-    match kind {
+    let row = req_str(op, "row")?;
+    let column = req_str(op, "column")?;
+    match req_str(op, "op")? {
         "set" => {
-            let path = req_str(op, "path")?;
-            match op.get("value").ok_or("missing `value`")? {
-                doc @ (Json::Object(_) | Json::Array(_)) => tx.set_doc(entity, path, doc.clone()),
-                v => tx.set(entity, path, scalar(v)),
+            let value = match op.get("value").ok_or("missing value")? {
+                Json::Null => Value::Null,
+                Json::Bool(b) => Value::Bool(*b),
+                Json::Int(i) => Value::Int(*i),
+                Json::Float(f) => Value::Float(*f),
+                Json::Str(t) => Value::Str(t.clone()),
+                _ => return Err("a cell must be a scalar".into()),
             };
+            tx.set(row, column, value);
         }
         "remove" => {
-            tx.remove(entity, req_str(op, "path")?);
+            tx.remove(row, column);
         }
-        "link" => {
-            let (label, target) = (req_str(op, "label")?, req_str(op, "target")?);
-            match op.get("value") {
-                Some(v) => tx.link_with(entity, label, target, scalar(v)),
-                None => tx.link(entity, label, target),
-            };
-        }
-        "unlink" => {
-            tx.unlink(entity, req_str(op, "label")?, req_str(op, "target")?);
-        }
-        "set_vector" => {
-            tx.set_vector(entity, req_str(op, "name")?, floats(op, "values")?);
-        }
-        "record" => {
-            let bucket = op
-                .get("bucket")
-                .and_then(Json::as_i64)
-                .ok_or("missing integer `bucket`")?;
-            let value = op.get("value").ok_or("missing `value`")?;
-            tx.record(entity, req_str(op, "name")?, bucket, scalar(value));
-        }
-        _ => return Err(format!("unknown op {kind:?}")),
+        kind => return Err(format!("unknown op {kind:?}")),
     }
     Ok(())
 }
 
+// Keep a stored null distinguishable from an absent statement.
+fn cell(value: Option<Value>) -> Json {
+    match value {
+        Some(v) => Json::object([("present", Json::Bool(true)), ("value", v.into())]),
+        None => Json::object([("present", Json::Bool(false))]),
+    }
+}
+
+fn pair(values: Mirror) -> Json {
+    Json::object([
+        ("forward", cell(values.forward)),
+        ("reverse", cell(values.reverse)),
+    ])
+}
+
 impl Server {
     pub fn new(db: Store) -> Server {
-        Server {
-            db,
-            tools: Json::parse(TOOLS).expect("tools.json is valid JSON"),
+        let mut tools = Json::parse(TOOLS).expect("tools.json is valid JSON");
+        if !db.is_paired() {
+            if let Json::Array(list) = &mut tools {
+                list.retain(|t| {
+                    !matches!(
+                        t.get("name").and_then(Json::as_str),
+                        Some("mirror" | "diagonal")
+                    )
+                });
+            }
         }
+        Server { db, tools }
     }
 
     pub fn store(&self) -> &Store {
@@ -185,7 +162,14 @@ impl Server {
                     ("version", s(env!("CARGO_PKG_VERSION"))),
                 ]),
             ),
-            ("instructions", s(INSTRUCTIONS)),
+            (
+                "instructions",
+                s(if self.db.is_paired() {
+                    PAIRED_INSTRUCTIONS
+                } else {
+                    INSTRUCTIONS
+                }),
+            ),
         ])
     }
 
@@ -193,12 +177,7 @@ impl Server {
         let name = params.get("name").and_then(Json::as_str).unwrap_or("");
         let no_args = empty();
         let args = params.get("arguments").unwrap_or(&no_args);
-        let result = if name == "row" {
-            // Written straight from the cells, without a JSON tree.
-            req_str(args, "entity").map(|e| self.db.row_json(e).unwrap_or_else(|| "null".into()))
-        } else {
-            self.tool(name, args).map(|v| v.to_string())
-        };
+        let result = self.tool(name, args).map(|v| v.to_string());
         let (text, is_error) = match result {
             Ok(text) => (text, false),
             Err(e) => (e, true),
@@ -219,8 +198,42 @@ impl Server {
         let err = |e: diagonal_store::Error| e.to_string();
         let db = &self.db;
         match name {
+            "row" => Ok(match db.row(req_str(a, "row")?) {
+                Some(r) => Json::Object(r.fields.into_iter().map(|(k, v)| (k, v.into())).collect()),
+                None => Json::Null,
+            }),
+            "get" => Ok(cell(
+                db.get(req_str(a, "row")?, req_str(a, "column")?)
+                    .map_err(err)?,
+            )),
+            "mirror" => Ok(pair(
+                db.mirror(req_str(a, "row")?, req_str(a, "column")?)
+                    .map_err(err)?,
+            )),
+            "diagonal" => {
+                let diffs = db.diagonal(req_str(a, "row")?).map_err(err)?;
+                let limit = opt_usize(a, "limit", 100);
+                Ok(Json::object([
+                    ("count", int(diffs.len())),
+                    (
+                        "differences",
+                        Json::Array(
+                            diffs
+                                .into_iter()
+                                .take(limit)
+                                .map(|d| {
+                                    Json::object([
+                                        ("peer", Json::Str(d.peer)),
+                                        ("values", pair(d.values)),
+                                    ])
+                                })
+                                .collect(),
+                        ),
+                    ),
+                ]))
+            }
             "column" => {
-                let col = db.column(req_str(a, "path")?).map_err(err)?;
+                let col = db.column(req_str(a, "column")?).map_err(err)?;
                 let limit = opt_usize(a, "limit", 100);
                 Ok(Json::object([
                     ("count", int(col.len())),
@@ -230,36 +243,13 @@ impl Server {
                             col.into_iter()
                                 .take(limit)
                                 .map(|(e, v)| {
-                                    Json::object([
-                                        ("entity", Json::Str(e)),
-                                        ("value", Json::from(v)),
-                                    ])
+                                    Json::object([("row", Json::Str(e)), ("value", Json::from(v))])
                                 })
                                 .collect(),
                         ),
                     ),
                 ]))
             }
-            "shape" => {
-                let name = req_str(a, "shape")?;
-                let shape = Shape::parse(name).ok_or_else(|| {
-                    format!("unknown shape {name:?}; use table, json, graph, vector or history")
-                })?;
-                let views = db.shape(shape);
-                let limit = opt_usize(a, "limit", 20);
-                Ok(Json::object([
-                    ("count", int(views.len())),
-                    (
-                        "entities",
-                        Json::Array(views.iter().take(limit).map(|v| v.to_json()).collect()),
-                    ),
-                ]))
-            }
-            "get" => Ok(db
-                .get(req_str(a, "entity")?, req_str(a, "path")?)
-                .map_err(err)?
-                .map(Json::from)
-                .unwrap_or(Json::Null)),
             "write" => {
                 let ops = a
                     .get("ops")
@@ -273,48 +263,8 @@ impl Server {
                 db.commit(tx).map_err(err)?;
                 Ok(Json::object([("committed", int(n))]))
             }
-            "in_edges" => {
-                let sources = db.in_edges(req_str(a, "entity")?, req_str(a, "label")?);
-                let limit = opt_usize(a, "limit", 100);
-                Ok(Json::object([
-                    ("count", int(sources.len())),
-                    (
-                        "entities",
-                        Json::Array(sources.into_iter().take(limit).map(Json::Str).collect()),
-                    ),
-                ]))
-            }
-            "out_edges" => {
-                let label = a.get("label").and_then(Json::as_str);
-                Ok(Json::Array(
-                    db.out_edges(req_str(a, "entity")?, label)
-                        .into_iter()
-                        .map(|(l, t, v)| {
-                            Json::object([
-                                ("label", Json::Str(l)),
-                                ("target", Json::Str(t)),
-                                ("value", Json::from(v)),
-                            ])
-                        })
-                        .collect(),
-                ))
-            }
             "aggregate" => {
-                let agg = match a.get("path").and_then(Json::as_str) {
-                    Some(path) => db.aggregate(path).map_err(err)?,
-                    None => {
-                        let series = req_str(a, "series")
-                            .map_err(|_| "give `path`, or `series` and `bucket`".to_string())?;
-                        let bucket = a
-                            .get("bucket")
-                            .and_then(Json::as_i64)
-                            .ok_or("missing integer `bucket`")?;
-                        db.aggregate_of(&Key::Series {
-                            name: series.to_string(),
-                            bucket,
-                        })
-                    }
-                };
+                let agg = db.aggregate(req_str(a, "column")?).map_err(err)?;
                 let num = |x: Option<f64>| x.map_or(Json::Null, Json::Float);
                 Ok(Json::object([
                     ("count", Json::Int(agg.count as i64)),
@@ -324,36 +274,11 @@ impl Server {
                     ("mean", num(agg.mean())),
                 ]))
             }
-            "nearest" => {
-                let hits = db.nearest(
-                    req_str(a, "name")?,
-                    &floats(a, "vector")?,
-                    opt_usize(a, "k", 5),
-                );
-                Ok(Json::Array(
-                    hits.into_iter()
-                        .map(|(e, score)| {
-                            Json::object([
-                                ("entity", Json::Str(e)),
-                                ("score", Json::Float(f64::from(score))),
-                            ])
-                        })
-                        .collect(),
-                ))
-            }
-            "history" => Ok(Json::Array(
-                db.history(req_str(a, "entity")?, req_str(a, "name")?)
-                    .into_iter()
-                    .map(|(bucket, v)| {
-                        Json::object([("bucket", Json::Int(bucket)), ("value", Json::from(v))])
-                    })
-                    .collect(),
-            )),
             "stats" => {
                 let st = db.stats();
                 Ok(Json::object([
-                    ("entities", int(st.entities)),
-                    ("keys", int(st.keys)),
+                    ("rows", int(st.entities)),
+                    ("columns", int(st.keys)),
                     ("cells", int(st.cells())),
                     ("lanes", int(st.lanes.len())),
                     ("placement", Json::Str(db.placement().to_string())),
@@ -385,11 +310,14 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         let opts = Options {
             lanes: 5,
-            placement: Placement::Shapes(1),
+            placement: Placement::Diagonal,
             durability: Durability::Write,
             ..Options::default()
         };
-        (Server::new(Store::open(&dir, opts).unwrap()), TempDir(dir))
+        (
+            Server::new(Store::open_paired(&dir, opts).unwrap()),
+            TempDir(dir),
+        )
     }
 
     fn call(srv: &mut Server, id: i64, tool: &str, args: &str) -> (String, bool) {
@@ -425,7 +353,7 @@ mod tests {
         )
         .unwrap();
         let tools = list.get("result").unwrap().get("tools").unwrap();
-        assert_eq!(tools.as_array().unwrap().len(), 11);
+        assert_eq!(tools.as_array().unwrap().len(), 8);
         assert_eq!(list.get("id"), Some(&Json::Str("a".into())));
         assert!(srv
             .handle_line(r#"{"jsonrpc":"2.0","id":3,"method":"nope"}"#)
@@ -443,100 +371,61 @@ mod tests {
     }
 
     #[test]
-    fn an_agent_writes_and_reads_all_shapes() {
-        let (mut srv, _dir) = server("tools");
-        let (text, is_err) = call(
+    fn resolves_a_difference_and_distinguishes_null_from_missing() {
+        let (mut srv, _dir) = server("pairs");
+        let (_, failed) = call(
             &mut srv,
             1,
             "write",
-            r#"{"ops":[
-                {"op":"set","entity":"customer/42","path":"plan","value":"pro"},
-                {"op":"set","entity":"customer/42","path":"balance","value":120},
-                {"op":"set","entity":"customer/42","path":"ticket","value":{"status":"open","items":[{"sku":"A7"}]}},
-                {"op":"link","entity":"customer/42","label":"bought","target":"product/9"},
-                {"op":"link","entity":"customer/7","label":"bought","target":"product/9"},
-                {"op":"set_vector","entity":"customer/42","name":"embedding","values":[0.1,0.9]},
-                {"op":"set_vector","entity":"customer/7","name":"embedding","values":[0.9,0.1]},
-                {"op":"record","entity":"customer/42","name":"usage","bucket":20431,"value":340}
-            ]}"#,
+            r#"{"ops":[{"op":"set","row":"A","column":"B","value":null}]}"#,
         );
-        assert!(!is_err, "{text}");
-        assert_eq!(text, r#"{"committed":8}"#);
-
-        let (row, _) = call(&mut srv, 2, "row", r#"{"entity":"customer/42"}"#);
-        assert!(row.contains(r#""plan":"pro""#), "{row}");
-        assert!(
-            row.contains(r#""ticket":{"items":[{"sku":"A7"}],"status":"open"}"#),
-            "{row}"
-        );
-        assert!(row.contains(r#""bought":["product/9"]"#));
-        assert!(row.contains(r#""usage":{"20431":340}"#));
-        assert!(row.contains(r#""embedding":[0.1,0.9]"#), "{row}");
-
-        let (col, _) = call(&mut srv, 3, "column", r#"{"path":"plan"}"#);
+        assert!(!failed);
+        let (text, failed) = call(&mut srv, 2, "mirror", r#"{"row":"A","column":"B"}"#);
+        assert!(!failed);
         assert_eq!(
-            col,
-            r#"{"count":1,"values":[{"entity":"customer/42","value":"pro"}]}"#
+            text,
+            r#"{"forward":{"present":true,"value":null},"reverse":{"present":false}}"#
         );
-        let (buyers, _) = call(
+        let (text, _) = call(&mut srv, 3, "diagonal", r#"{"row":"A"}"#);
+        assert!(text.contains(r#""peer":"B""#));
+        let (_, failed) = call(
             &mut srv,
             4,
-            "in_edges",
-            r#"{"entity":"product/9","label":"bought"}"#,
+            "write",
+            r#"{"ops":[{"op":"set","row":"B","column":"A","value":null}]}"#,
+        );
+        assert!(!failed);
+        assert_eq!(
+            call(&mut srv, 5, "diagonal", r#"{"row":"A"}"#).0,
+            r#"{"count":0,"differences":[]}"#
         );
         assert_eq!(
-            buyers,
-            r#"{"count":2,"entities":["customer/42","customer/7"]}"#
+            call(&mut srv, 6, "row", r#"{"row":"A"}"#).0,
+            r#"{"A":0,"B":null}"#
         );
-        let (near, _) = call(
-            &mut srv,
-            5,
-            "nearest",
-            r#"{"name":"embedding","vector":[1,0],"k":1}"#,
-        );
-        assert!(near.starts_with(r#"[{"entity":"customer/7""#), "{near}");
-        let (agg, _) = call(&mut srv, 6, "aggregate", r#"{"path":"balance"}"#);
-        assert!(
-            agg.contains(r#""count":1,"#) && agg.contains(r#""sum":120.0"#),
-            "{agg}"
-        );
-        let (day, _) = call(
-            &mut srv,
-            7,
-            "aggregate",
-            r#"{"series":"usage","bucket":20431}"#,
-        );
-        assert!(day.contains(r#""sum":340.0"#), "{day}");
-        let (graph, _) = call(&mut srv, 8, "shape", r#"{"shape":"graph"}"#);
-        assert!(graph.starts_with(r#"{"count":2,"#), "{graph}");
-        let (stats, _) = call(&mut srv, 9, "stats", "{}");
-        assert!(stats.contains(r#""placement":"shapes w=1""#), "{stats}");
-        let (hist, _) = call(
-            &mut srv,
-            10,
-            "history",
-            r#"{"entity":"customer/42","name":"usage"}"#,
-        );
-        assert_eq!(hist, r#"[{"bucket":20431,"value":340}]"#);
     }
 
     #[test]
-    fn mistakes_come_back_as_tool_errors() {
+    fn rejects_invalid_batches_atomically() {
         let (mut srv, _dir) = server("errors");
-        let (text, is_err) = call(&mut srv, 1, "nope", "{}");
-        assert!(is_err && text.contains("unknown tool"));
-        let (text, is_err) = call(&mut srv, 2, "row", "{}");
-        assert!(is_err && text.contains("`entity`"));
-        let (text, is_err) = call(
+        let (_, failed) = call(
             &mut srv,
-            3,
+            1,
             "write",
-            r#"{"ops":[{"op":"set","entity":"a","path":"ok","value":1},{"op":"set","entity":"a","path":"bad[","value":2}]}"#,
+            r#"{"ops":[{"op":"set","row":"A","column":"B","value":2},{"op":"set","row":"B","column":"A","value":{}}]}"#,
         );
-        assert!(is_err && text.contains("invalid path"), "{text}");
-        let (row, _) = call(&mut srv, 4, "row", r#"{"entity":"a"}"#);
-        assert_eq!(row, "null", "nothing was written");
-        let (text, is_err) = call(&mut srv, 5, "shape", r#"{"shape":"cube"}"#);
-        assert!(is_err && text.contains("unknown shape"));
+        assert!(failed);
+        assert_eq!(srv.store().row_id("A"), None);
+        assert!(
+            call(
+                &mut srv,
+                2,
+                "write",
+                r#"{"ops":[{"op":"set","row":"A","column":"A","value":0}]}"#
+            )
+            .1
+        );
+        assert!(call(&mut srv, 3, "unknown", "{}").1);
+        assert!(call(&mut srv, 4, "row", "{}").1);
     }
 }

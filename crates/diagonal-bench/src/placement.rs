@@ -1,35 +1,21 @@
-//! Phase 1f: does the diagonal placement earn its place?
-//!
-//! Lanes are independent servers of fixed capacity, each with a FIFO queue.
-//! Operations arrive open-loop as a Poisson process. Each is split into one
-//! request per lane holding its cells, and completes with its last request.
-//! For every placement, a bisection finds the highest arrival rate at which
-//! the p99 of whole-entity reads stays within a latency target.
-//!
-//! The cells are the Phase 1c data set as the engine stores it, with the ids
-//! the engine's catalog gave them, placed by the engine's own placement
-//! function. Request costs are measured in the engine.
-//!
-//! The design and the kill criterion were fixed before any run:
-//! `docs/phase1f-placement.md`.
+//! Compare lane placement using costs calibrated from a scalar table.
+//! The separate graph simulation reuses those cost estimates.
 
 use std::collections::HashMap;
 use std::fmt;
-use std::fs;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 use std::time::Instant;
 
-use diagonal_store::{ColumnId, Durability, Key, Options, Placement, RowId, Shape, Store, Tx};
+use diagonal_store::{ColumnId, Durability, Options, Placement, RowId, Store, Tx};
 
-use crate::engine::{self, DAYS, FIRST_DAY};
+use crate::engine;
 use crate::graph::{hash_lane, Graph, GraphLayout, Placed as GraphPlaced};
 use crate::workload::{Rng, Zipf};
 use crate::{dur, rate};
 
 const CUSTOMERS: usize = 100_000;
-const PRODUCTS: usize = 5_000;
-/// Fields `profile.live.f0 ..`: every write goes to one of them.
+/// Fields `live_f0 ..`: every write goes to one of them.
 const LIVE: usize = 16;
 const SEEDS: u64 = 5;
 const OPS: usize = 400_000;
@@ -54,19 +40,18 @@ pub enum Layout {
 }
 
 impl Layout {
-    const ALL: [Layout; 7] = [
+    const ALL: [Layout; 6] = [
         Layout::Engine(Placement::ByRow),
         Layout::ByColumn,
-        Layout::Engine(Placement::Shapes(1)),
         Layout::Engine(Placement::Banded(4)),
         Layout::Grid2D,
         Layout::Hashed,
         Layout::Engine(Placement::Diagonal),
     ];
 
-    fn lane(self, lanes: usize, row: RowId, col: ColumnId, shape: Shape) -> usize {
+    fn lane(self, lanes: usize, row: RowId, col: ColumnId) -> usize {
         match self {
-            Layout::Engine(p) => p.lane(lanes, row, col, shape),
+            Layout::Engine(p) => p.lane(lanes, row, col),
             Layout::ByColumn => col as usize % lanes,
             Layout::Grid2D => {
                 let side = grid_side(lanes);
@@ -135,14 +120,13 @@ impl Spans {
 
 /// The cells of the data set, by the engine's ids.
 pub struct Cells {
-    pub cells: Vec<(RowId, ColumnId, Shape)>,
+    pub cells: Vec<(RowId, ColumnId)>,
     pub rows: usize,
     /// Row id of `customer/i`.
     pub customers: Vec<RowId>,
     /// Column ids of the live fields.
     pub live: Vec<ColumnId>,
-    /// Columns a scan may read: the aggregates, then the `bought` column of
-    /// every product by popularity rank (`None`: nobody bought it).
+    /// Columns a scan may read.
     pub scans: Vec<Option<ColumnId>>,
     pub aggregates: usize,
 }
@@ -173,8 +157,8 @@ impl Model {
             .collect();
         let mut row_counts = vec![0u32; data.customers.len() * lanes];
         let mut scan_counts = vec![0u32; data.scans.len() * lanes];
-        for &(r, c, shape) in &data.cells {
-            let lane = layout.lane(lanes, r, c, shape);
+        for &(r, c) in &data.cells {
+            let lane = layout.lane(lanes, r, c);
             let i = customer_of[r as usize];
             if i != u32::MAX {
                 row_counts[i as usize * lanes + lane] += 1;
@@ -191,14 +175,13 @@ impl Model {
         for chunk in scan_counts.chunks_mut(lanes) {
             scans.push(chunk);
         }
-        let live_shape = Key::Field("profile.live.f0".into()).shape();
         let writes = data
             .customers
             .iter()
             .flat_map(|&r| {
                 data.live
                     .iter()
-                    .map(move |&c| layout.lane(lanes, r, c, live_shape) as u16)
+                    .map(move |&c| layout.lane(lanes, r, c) as u16)
             })
             .collect();
         Model {
@@ -258,10 +241,7 @@ fn gap(rng: &mut Rng) -> f64 {
     -(1.0 - rng.unit()).ln()
 }
 
-/// The agent-memory mix: half whole-entity reads, half single-field writes,
-/// customers by Zipf rank over a seeded permutation, and a fraction of
-/// scans (half aggregates over a uniform column, half buyers of a product
-/// drawn by Zipf 1.0).
+/// Mix whole rows and single-cell writes with occasional column scans.
 fn memory_stream(
     seed: u64,
     zipf: &Zipf,
@@ -274,17 +254,12 @@ fn memory_stream(
     for i in (1..customers).rev() {
         by_rank.swap(i, rng.below(i + 1));
     }
-    let products = Zipf::new(PRODUCTS, 1.0);
     let mut ops = Vec::with_capacity(OPS + WARMUP);
     let mut gaps = Vec::with_capacity(OPS + WARMUP);
     for _ in 0..OPS + WARMUP {
         gaps.push(gap(&mut rng));
         let op = if rng.unit() < scan_fraction {
-            if rng.below(2) == 0 {
-                Op::Scan(rng.below(aggregates) as u32)
-            } else {
-                Op::Scan((aggregates + products.sample(&mut rng)) as u32)
-            }
+            Op::Scan(rng.below(aggregates) as u32)
         } else {
             let c = by_rank[zipf.sample(&mut rng)];
             if rng.below(2) == 0 {
@@ -474,7 +449,7 @@ fn median(xs: &[f64]) -> f64 {
 
 /// Request costs measured in the engine.
 pub struct Calibration {
-    /// Mean time of one whole-entity read (as JSON), by lanes touched.
+    /// Mean time of one whole-entity read, by lanes touched.
     pub reads: Vec<(Placement, usize, f64)>,
     pub cells_per_row: f64,
     pub o: f64,
@@ -483,12 +458,8 @@ pub struct Calibration {
     pub b_scan: f64,
 }
 
-fn open(placement: Placement, data: &[engine::Customer]) -> (Store, std::path::PathBuf) {
-    let dir = std::env::temp_dir().join(format!(
-        "diagonaldb-1f-{}",
-        placement.to_string().replace([' ', '='], "-")
-    ));
-    let _ = fs::remove_dir_all(&dir);
+fn open(placement: Placement, data: &[engine::Customer]) -> (Store, engine::BenchDir) {
+    let dir = engine::BenchDir::new();
     let opts = Options {
         lanes: 16,
         placement,
@@ -497,13 +468,13 @@ fn open(placement: Placement, data: &[engine::Customer]) -> (Store, std::path::P
         max_tiles: 8,
         durability: Durability::Write,
     };
-    let db = Store::open(&dir, opts).expect("open");
+    let db = Store::open(&dir.0, opts).expect("open");
     engine::load(&db, data);
     for chunk in data.chunks(1000) {
         let mut tx = Tx::new();
         for c in chunk {
             for f in 0..LIVE {
-                tx.set(&c.id, &format!("profile.live.f{f}"), f as i64);
+                tx.set(&c.id, &format!("live_f{f}"), f as i64);
             }
         }
         db.commit(tx).expect("commit");
@@ -529,7 +500,7 @@ fn mean_us(n: usize, mut f: impl FnMut(usize)) -> f64 {
 }
 
 fn calibrate() -> (Cells, Calibration) {
-    let data = engine::generate(CUSTOMERS, PRODUCTS);
+    let data = engine::generate(CUSTOMERS);
     let mut rng = Rng::new(9);
     let picks: Vec<String> = (0..5 * 20_000)
         .map(|_| format!("customer/{}", rng.below(CUSTOMERS)))
@@ -541,9 +512,9 @@ fn calibrate() -> (Cells, Calibration) {
     for placement in [Placement::ByRow, Placement::Banded(4), Placement::Diagonal] {
         let (db, dir) = open(placement, &data);
         for p in picks.iter().take(20_000) {
-            assert!(db.row_json(p).is_some());
+            assert!(db.row(p).is_some());
         }
-        let t = mean_us(20_000, |i| assert!(db.row_json(&picks[i]).is_some()));
+        let t = mean_us(20_000, |i| assert!(db.row(&picks[i]).is_some()));
         let touched = placement.row_lanes(16, 0).len();
         reads.push((placement, touched, t));
         if placement == Placement::ByRow {
@@ -552,34 +523,13 @@ fn calibrate() -> (Cells, Calibration) {
                 .map(|i| id(&format!("customer/{i}")).expect("customer"))
                 .collect();
             let live = (0..LIVE)
-                .map(|f| {
-                    db.column_id(&Key::Field(format!("profile.live.f{f}")))
-                        .expect("live field")
-                })
+                .map(|f| db.column_id(&format!("live_f{f}")).expect("live field"))
                 .collect();
-            let mut aggregate_keys = vec![
-                Key::Field("balance".into()),
-                Key::Field("plan".into()),
-                Key::Field("active".into()),
-            ];
-            aggregate_keys.extend((0..DAYS).map(|d| Key::Series {
-                name: "usage".into(),
-                bucket: FIRST_DAY + d,
-            }));
-            aggregate_keys.push(Key::Vector("embedding".into()));
-            let aggregates = aggregate_keys.len();
-            let mut scans: Vec<Option<ColumnId>> = aggregate_keys
+            let scans: Vec<_> = ["balance", "live_f0", "live_f1"]
                 .iter()
-                .map(|k| Some(db.column_id(k).expect("aggregate column")))
+                .map(|column| db.column_id(column))
                 .collect();
-            scans.extend((0..PRODUCTS).map(|p| {
-                id(&format!("product/{p}")).and_then(|target| {
-                    db.column_id(&Key::Edge {
-                        label: "bought".into(),
-                        target,
-                    })
-                })
-            }));
+            let aggregates = scans.len();
             let all = db.cell_ids();
             let rows = all
                 .iter()
@@ -612,7 +562,7 @@ fn calibrate() -> (Cells, Calibration) {
                 .map(|i| {
                     (
                         format!("customer/{}", rng.below(CUSTOMERS)),
-                        format!("profile.live.f{}", rng.below(LIVE)),
+                        format!("live_f{}", rng.below(LIVE)),
                         i as i64,
                     )
                 })
@@ -625,7 +575,7 @@ fn calibrate() -> (Cells, Calibration) {
             });
         }
         drop(db);
-        let _ = fs::remove_dir_all(&dir);
+        drop(dir);
     }
     let cells = cells.expect("cells taken from the by-row store");
     let n = cells.customers.len() as f64;
@@ -742,7 +692,7 @@ pub fn run() {
     let (data, cal) = calibrate();
     println!("## Calibration\n");
     println!(
-        "{} cells, {:.1} per customer. Whole-entity reads as JSON, one thread, 16 lanes:\n",
+        "{} cells, {:.1} per customer. Whole-row reads, one thread, 16 lanes:\n",
         data.cells.len(),
         cal.cells_per_row
     );
@@ -772,7 +722,7 @@ pub fn run() {
     let primary = streams_for(&zipf1, 0.0);
 
     let mut verdict = Vec::new();
-    println!("## Primary workload: agent memory, 16 lanes, Zipf 1.0\n");
+    println!("## Primary workload: scalar table, 16 lanes, Zipf 1.0\n");
     for regime in &regimes {
         println!(
             "### Regime {} (o = {:.2} µs, L = {} µs, read p99 target {})\n",
@@ -853,15 +803,12 @@ pub fn run() {
         .map(|seed| Graph::power_law(1 << 16, 1 << 20, 1.0, 100 + seed))
         .collect();
     for regime in &regimes {
-        // Pre-registered: an edge costs what a cell of a whole-entity read
+        // An edge costs what a cell of a whole-entity read
         // costs. Exploratory, added after the first run: an edge costs what a
         // cell of a column scan costs, since a neighbour list is a slice.
         for (label, per_edge) in [
-            ("pre-registered, b per edge", regime.costs.b),
-            (
-                "exploratory, not pre-registered, b_scan per edge",
-                regime.costs.b_scan,
-            ),
+            ("b per edge", regime.costs.b),
+            ("b_scan per edge", regime.costs.b_scan),
         ] {
             println!("### Regime {}, {label}\n", regime.name);
             let costs = Costs {
@@ -930,14 +877,7 @@ mod tests {
 
     /// Two customers of three cells and two scan columns, by hand.
     fn tiny() -> Cells {
-        let cells = vec![
-            (0, 0, Shape::Table),
-            (0, 1, Shape::Table),
-            (0, 2, Shape::Json),
-            (1, 0, Shape::Table),
-            (1, 1, Shape::Table),
-            (1, 2, Shape::Json),
-        ];
+        let cells = vec![(0, 0), (0, 1), (0, 2), (1, 0), (1, 1), (1, 2)];
         Cells {
             cells,
             rows: 2,
@@ -986,7 +926,7 @@ mod tests {
         let lanes_of = |layout: Layout, cells: &mut dyn Iterator<Item = (RowId, ColumnId)>| {
             let mut counts = vec![0usize; 16];
             for (r, c) in cells {
-                counts[layout.lane(16, r, c, Shape::Table)] += 1;
+                counts[layout.lane(16, r, c)] += 1;
             }
             counts
         };

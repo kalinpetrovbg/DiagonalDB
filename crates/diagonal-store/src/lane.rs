@@ -246,20 +246,6 @@ impl Lane {
         }
     }
 
-    /// Every column this lane holds cells of, in order.
-    pub fn columns(&self) -> Vec<ColumnId> {
-        let mut cols: Vec<ColumnId> = self.mem.cells.keys().map(|&(c, _)| c).collect();
-        if let Some(f) = &self.frozen {
-            cols.extend(f.cells.keys().map(|&(c, _)| c));
-        }
-        for t in &self.tiles {
-            cols.extend(t.segments().iter().map(|s| s.col));
-        }
-        cols.sort_unstable();
-        cols.dedup();
-        cols
-    }
-
     pub fn mem_cells(&self) -> usize {
         self.mem.len()
     }

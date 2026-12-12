@@ -1,7 +1,7 @@
 //! `diagonaldb-mcp`: DiagonalDB as an MCP server over stdio.
 //!
 //! ```text
-//! diagonaldb-mcp [--data DIR] [--lanes N] [--placement shapes|diagonal|by-row|banded:K|shapes:W] [--no-sync]
+//! diagonaldb-mcp [--data DIR] [--lanes N] [--placement diagonal|by-row|banded:K|pair-hash] [--plain] [--no-sync]
 //! ```
 //!
 //! Reads one JSON-RPC message per line from stdin and writes one response
@@ -20,19 +20,15 @@ fn parse_placement(text: &str) -> Option<Placement> {
         "diagonal" => Some(Placement::Diagonal),
         "by-row" => Some(Placement::ByRow),
         "banded" => n().map(Placement::Banded),
-        "shapes" if arg.is_empty() => Some(Placement::Shapes(1)),
-        "shapes" => n().map(Placement::Shapes),
+        "pair-hash" => Some(Placement::PairHash),
         _ => None,
     }
 }
 
 fn main() -> ExitCode {
     let mut dir = String::from("diagonaldb-data");
-    let mut opts = Options {
-        lanes: 15,
-        placement: Placement::Shapes(1),
-        ..Options::default()
-    };
+    let mut opts = Options::default();
+    let mut plain = false;
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         let mut value = |name: &str| {
@@ -57,11 +53,12 @@ fn main() -> ExitCode {
                     return ExitCode::from(2);
                 }
             },
+            "--plain" => plain = true,
             "--no-sync" => opts.durability = Durability::Write,
             "--help" | "-h" => {
                 eprintln!(
                     "diagonaldb-mcp [--data DIR] [--lanes N] \
-                     [--placement shapes|diagonal|by-row|banded:K|shapes:W] [--no-sync]"
+                     [--placement diagonal|by-row|banded:K|pair-hash] [--plain] [--no-sync]"
                 );
                 return ExitCode::SUCCESS;
             }
@@ -71,7 +68,12 @@ fn main() -> ExitCode {
             }
         }
     }
-    let db = match Store::open(&dir, opts) {
+    let opened = if plain {
+        Store::open(&dir, opts)
+    } else {
+        Store::open_paired(&dir, opts)
+    };
+    let db = match opened {
         Ok(db) => db,
         Err(e) => {
             eprintln!("diagonaldb-mcp: cannot open {dir}: {e}");
