@@ -155,7 +155,7 @@ busiest lane's share of work. Publish the per-run results including losses.
 A claim about placement needs a repeatable gain over the other indexed
 layouts on the target workload.
 
-## Scope of the prototype
+## What the pilots cover
 
 The warehouse pilot uses synthetic data. The interchange pilot uses one
 published hour with a separate simulated edit history. Neither pilot can

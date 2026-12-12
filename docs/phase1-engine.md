@@ -1,8 +1,8 @@
 # The sparse matrix engine
 
-[DiagonalDB](../README.md) is an embedded Rust prototype. Open a directory once
-and share the resulting `Store` across threads. Running two writers in different
-processes against one directory is unsupported.
+The [DiagonalDB](../README.md) storage engine manages sparse matrices in Rust.
+Open a directory once and share the resulting `Store` across threads.
+Running two writers in different processes against one directory is unsupported.
 
 ## Names and cells
 
