@@ -5,7 +5,7 @@ One side records dispatch and the other records receipt. The pilot measures
 whether the two independently reported numbers agree. Inspection and
 correction stay with the sites.
 
-[Concept and measurements](paired-matrix.md) · [На български](paired-matrix.bg.md)
+[Concept and measurements](paired-matrix.md) · [Next experiments](#next-experiments)
 
 ## Run the pilot
 
@@ -56,8 +56,19 @@ batch,reporter,peer,cases
 cargo run --locked -p diagonal-bench -- pilot reports.csv
 ```
 
-This sample goes from one unresolved pair to zero. Replace the two rows
-with a representative sample. The file format is intentionally narrow.
+This sample goes from one unresolved pair to zero when Site-B replies.
+To test a correction to an existing report, replace the file contents
+with the following sample and run the same command again.
+
+```csv
+batch,reporter,peer,cases
+1,Sofia,Varna,120
+1,Varna,Sofia,118
+2,Varna,Sofia,120
+```
+
+Batch 1 reports a difference of two cases. Batch 2 clears it when Varna
+corrects its own count. Sofia's statement stays at 120 throughout.
 
 | Field | Rule |
 |---|---|

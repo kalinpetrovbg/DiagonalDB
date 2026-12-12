@@ -1,6 +1,6 @@
 # Reconciling pairs with a shared axis
 
-[Български](paired-matrix.bg.md) · [Run the pilot](first-steps.md) · [Storage and recovery](phase1-engine.md)
+[Run the pilot](first-steps.md) · [Storage and recovery](phase1-engine.md)
 
 Consider a transfer between warehouses. For one reporting period, site A
 records 120 cases sent to B. Site B independently records 118 received
@@ -33,7 +33,9 @@ Immediately after batch 1, `mirror("Varna", "Sofia")` returns 118 followed by
 120. `diagonal("Varna")` returns Ruse and Sofia with the two values for each.
 `get("Varna", "Varna")` returns 2. The numeric reports in Varna's column
 sum to 120. The count of 2 never enters that sum. After the final batch
-the column sum is 190 and the discrepancy count is zero.
+the column sum is 190 and the discrepancy count is zero. That sum measures
+the volume reported by Varna's partners. Calculating the change in stock
+also requires the direction of each shipment.
 
 A missing report and two different quantities need different follow-up.
 For Sofia and Varna, the operator checks the original count. For Varna

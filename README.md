@@ -4,7 +4,7 @@
 
 # DiagonalDB
 
-[Концепция на български](docs/paired-matrix.bg.md) · [Measurements](docs/paired-matrix.md#measurements) · [First steps](docs/first-steps.md)
+[Paired matrices](docs/paired-matrix.md) · [Measurements](docs/paired-matrix.md#measurements) · [First steps](docs/first-steps.md)
 
 **Which pairs disagree, and what did each side say?**
 
@@ -28,6 +28,16 @@ Ivan and Stefan agree. Ivan and Anna give different times. Anna has also
 reported a meeting that Stefan has yet to confirm. The **2** at Anna–Anna
 counts both cases. When Ivan changes his time to 15:00, one commit changes
 his count to **0** and Anna's to **1**. Neither statement overwrites the other.
+
+Before that correction, the same data answers five questions about Anna.
+
+| Query | Result |
+|---|---|
+| `get("Anna", "Anna")` | Two unresolved pairs |
+| `mirror("Anna", "Ivan")` | Anna reported 15:00 and Ivan reported 14:00 |
+| `diagonal("Anna")` | Ivan with both times, and Stefan with 16:00 and a missing reply |
+| `row("Anna")` | Anna's reports about Ivan and Stefan, plus her count |
+| `column("Anna")` | Ivan's report about Anna and her count. Stefan has no entry yet. |
 
 The same pattern can compare quantities shipped and received between sites,
 or the link states reported by two network endpoints. It works best when
