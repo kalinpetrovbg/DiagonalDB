@@ -1,12 +1,12 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1040" height="490" viewBox="0 0 1040 490" role="img" aria-labelledby="title desc" font-family="Segoe UI, Helvetica, Arial, sans-serif">
 <title id="title">The main diagonal counts unresolved partners</title>
-<desc id="desc">Varna corrects 118 to 120 cases and Ruse confirms 70. The four counts change from 1, 2, 1, 0 to all zeros.</desc>
+<desc id="desc">Paris corrects 118 to 120 cases and Berlin confirms 70. The four counts change from 1, 2, 1, 0 to all zeros.</desc>
 <rect width="100%" height="100%" fill="#FFFFFF"/>
 <text x="30.00" y="43.00" text-anchor="start" font-size="28" fill="#122C43" font-weight="600">The main diagonal counts unresolved partners</text>
 <text x="30.00" y="76.00" text-anchor="start" font-size="18" fill="#425C70" font-weight="400">Each row reports cases with the sites across the top. A dash means no statement.</text>
 <text x="30.00" y="123.00" text-anchor="start" font-size="22" fill="#122C43" font-weight="600">Initial reports</text>
-<text x="173.00" y="165.00" text-anchor="middle" font-size="17" fill="#122C43" font-weight="600">Sofia</text>
-<text x="30.00" y="210.00" text-anchor="start" font-size="17" fill="#122C43" font-weight="600">Sofia</text>
+<text x="173.00" y="165.00" text-anchor="middle" font-size="17" fill="#122C43" font-weight="600">London</text>
+<text x="30.00" y="210.00" text-anchor="start" font-size="17" fill="#122C43" font-weight="600">London</text>
 <rect x="221.00" y="179.00" width="88.00" height="49.00" rx="6" fill="#FFE5CC"/>
 <text x="265.00" y="210.00" text-anchor="middle" font-size="20" fill="#122C43" font-weight="400">120</text>
 <rect x="313.00" y="179.00" width="88.00" height="49.00" rx="6" fill="#E0F3EF"/>
@@ -15,8 +15,8 @@
 <text x="449.00" y="210.00" text-anchor="middle" font-size="20" fill="#122C43" font-weight="400">—</text>
 <rect x="129.00" y="179.00" width="88.00" height="49.00" rx="6" fill="#122C43"/>
 <text x="173.00" y="211.00" text-anchor="middle" font-size="23" fill="#FFFFFF" font-weight="600">1</text>
-<text x="265.00" y="165.00" text-anchor="middle" font-size="17" fill="#122C43" font-weight="600">Varna</text>
-<text x="30.00" y="263.00" text-anchor="start" font-size="17" fill="#122C43" font-weight="600">Varna</text>
+<text x="265.00" y="165.00" text-anchor="middle" font-size="17" fill="#122C43" font-weight="600">Paris</text>
+<text x="30.00" y="263.00" text-anchor="start" font-size="17" fill="#122C43" font-weight="600">Paris</text>
 <rect x="129.00" y="232.00" width="88.00" height="49.00" rx="6" fill="#FFE5CC"/>
 <text x="173.00" y="263.00" text-anchor="middle" font-size="20" fill="#122C43" font-weight="400">118</text>
 <rect x="313.00" y="232.00" width="88.00" height="49.00" rx="6" fill="#FFE5CC"/>
@@ -25,8 +25,8 @@
 <text x="449.00" y="263.00" text-anchor="middle" font-size="20" fill="#122C43" font-weight="400">—</text>
 <rect x="221.00" y="232.00" width="88.00" height="49.00" rx="6" fill="#122C43"/>
 <text x="265.00" y="264.00" text-anchor="middle" font-size="23" fill="#FFFFFF" font-weight="600">2</text>
-<text x="357.00" y="165.00" text-anchor="middle" font-size="17" fill="#122C43" font-weight="600">Ruse</text>
-<text x="30.00" y="316.00" text-anchor="start" font-size="17" fill="#122C43" font-weight="600">Ruse</text>
+<text x="357.00" y="165.00" text-anchor="middle" font-size="17" fill="#122C43" font-weight="600">Berlin</text>
+<text x="30.00" y="316.00" text-anchor="start" font-size="17" fill="#122C43" font-weight="600">Berlin</text>
 <rect x="129.00" y="285.00" width="88.00" height="49.00" rx="6" fill="#E0F3EF"/>
 <text x="173.00" y="316.00" text-anchor="middle" font-size="20" fill="#122C43" font-weight="400">40</text>
 <rect x="221.00" y="285.00" width="88.00" height="49.00" rx="6" fill="#FFE5CC"/>
@@ -35,8 +35,8 @@
 <text x="449.00" y="316.00" text-anchor="middle" font-size="20" fill="#122C43" font-weight="400">65</text>
 <rect x="313.00" y="285.00" width="88.00" height="49.00" rx="6" fill="#122C43"/>
 <text x="357.00" y="317.00" text-anchor="middle" font-size="23" fill="#FFFFFF" font-weight="600">1</text>
-<text x="449.00" y="165.00" text-anchor="middle" font-size="17" fill="#122C43" font-weight="600">Burgas</text>
-<text x="30.00" y="369.00" text-anchor="start" font-size="17" fill="#122C43" font-weight="600">Burgas</text>
+<text x="449.00" y="165.00" text-anchor="middle" font-size="17" fill="#122C43" font-weight="600">Athens</text>
+<text x="30.00" y="369.00" text-anchor="start" font-size="17" fill="#122C43" font-weight="600">Athens</text>
 <rect x="129.00" y="338.00" width="88.00" height="49.00" rx="6" fill="#F1F5F8"/>
 <text x="173.00" y="369.00" text-anchor="middle" font-size="20" fill="#122C43" font-weight="400">—</text>
 <rect x="221.00" y="338.00" width="88.00" height="49.00" rx="6" fill="#F1F5F8"/>
@@ -46,8 +46,8 @@
 <rect x="405.00" y="338.00" width="88.00" height="49.00" rx="6" fill="#122C43"/>
 <text x="449.00" y="370.00" text-anchor="middle" font-size="23" fill="#FFFFFF" font-weight="600">0</text>
 <text x="548.00" y="123.00" text-anchor="start" font-size="22" fill="#122C43" font-weight="600">After both corrections</text>
-<text x="691.00" y="165.00" text-anchor="middle" font-size="17" fill="#122C43" font-weight="600">Sofia</text>
-<text x="548.00" y="210.00" text-anchor="start" font-size="17" fill="#122C43" font-weight="600">Sofia</text>
+<text x="691.00" y="165.00" text-anchor="middle" font-size="17" fill="#122C43" font-weight="600">London</text>
+<text x="548.00" y="210.00" text-anchor="start" font-size="17" fill="#122C43" font-weight="600">London</text>
 <rect x="739.00" y="179.00" width="88.00" height="49.00" rx="6" fill="#E0F3EF"/>
 <text x="783.00" y="210.00" text-anchor="middle" font-size="20" fill="#122C43" font-weight="400">120</text>
 <rect x="831.00" y="179.00" width="88.00" height="49.00" rx="6" fill="#E0F3EF"/>
@@ -56,8 +56,8 @@
 <text x="967.00" y="210.00" text-anchor="middle" font-size="20" fill="#122C43" font-weight="400">—</text>
 <rect x="647.00" y="179.00" width="88.00" height="49.00" rx="6" fill="#122C43"/>
 <text x="691.00" y="211.00" text-anchor="middle" font-size="23" fill="#FFFFFF" font-weight="600">0</text>
-<text x="783.00" y="165.00" text-anchor="middle" font-size="17" fill="#122C43" font-weight="600">Varna</text>
-<text x="548.00" y="263.00" text-anchor="start" font-size="17" fill="#122C43" font-weight="600">Varna</text>
+<text x="783.00" y="165.00" text-anchor="middle" font-size="17" fill="#122C43" font-weight="600">Paris</text>
+<text x="548.00" y="263.00" text-anchor="start" font-size="17" fill="#122C43" font-weight="600">Paris</text>
 <rect x="647.00" y="232.00" width="88.00" height="49.00" rx="6" fill="#E0F3EF"/>
 <text x="691.00" y="263.00" text-anchor="middle" font-size="20" fill="#122C43" font-weight="400">120</text>
 <rect x="831.00" y="232.00" width="88.00" height="49.00" rx="6" fill="#E0F3EF"/>
@@ -66,8 +66,8 @@
 <text x="967.00" y="263.00" text-anchor="middle" font-size="20" fill="#122C43" font-weight="400">—</text>
 <rect x="739.00" y="232.00" width="88.00" height="49.00" rx="6" fill="#122C43"/>
 <text x="783.00" y="264.00" text-anchor="middle" font-size="23" fill="#FFFFFF" font-weight="600">0</text>
-<text x="875.00" y="165.00" text-anchor="middle" font-size="17" fill="#122C43" font-weight="600">Ruse</text>
-<text x="548.00" y="316.00" text-anchor="start" font-size="17" fill="#122C43" font-weight="600">Ruse</text>
+<text x="875.00" y="165.00" text-anchor="middle" font-size="17" fill="#122C43" font-weight="600">Berlin</text>
+<text x="548.00" y="316.00" text-anchor="start" font-size="17" fill="#122C43" font-weight="600">Berlin</text>
 <rect x="647.00" y="285.00" width="88.00" height="49.00" rx="6" fill="#E0F3EF"/>
 <text x="691.00" y="316.00" text-anchor="middle" font-size="20" fill="#122C43" font-weight="400">40</text>
 <rect x="739.00" y="285.00" width="88.00" height="49.00" rx="6" fill="#E0F3EF"/>
@@ -76,8 +76,8 @@
 <text x="967.00" y="316.00" text-anchor="middle" font-size="20" fill="#122C43" font-weight="400">65</text>
 <rect x="831.00" y="285.00" width="88.00" height="49.00" rx="6" fill="#122C43"/>
 <text x="875.00" y="317.00" text-anchor="middle" font-size="23" fill="#FFFFFF" font-weight="600">0</text>
-<text x="967.00" y="165.00" text-anchor="middle" font-size="17" fill="#122C43" font-weight="600">Burgas</text>
-<text x="548.00" y="369.00" text-anchor="start" font-size="17" fill="#122C43" font-weight="600">Burgas</text>
+<text x="967.00" y="165.00" text-anchor="middle" font-size="17" fill="#122C43" font-weight="600">Athens</text>
+<text x="548.00" y="369.00" text-anchor="start" font-size="17" fill="#122C43" font-weight="600">Athens</text>
 <rect x="647.00" y="338.00" width="88.00" height="49.00" rx="6" fill="#F1F5F8"/>
 <text x="691.00" y="369.00" text-anchor="middle" font-size="20" fill="#122C43" font-weight="400">—</text>
 <rect x="739.00" y="338.00" width="88.00" height="49.00" rx="6" fill="#F1F5F8"/>
@@ -94,5 +94,5 @@
 <text x="505.00" y="435.00" text-anchor="start" font-size="17" fill="#122C43" font-weight="400">Agreement</text>
 <rect x="686.00" y="419.00" width="19.00" height="19.00" rx="4" fill="#F1F5F8"/>
 <text x="716.00" y="435.00" text-anchor="start" font-size="17" fill="#122C43" font-weight="400">Neither site reported</text>
-<text x="30.00" y="471.00" text-anchor="start" font-size="17" fill="#425C70" font-weight="400">Varna revises 118 to 120 cases. Ruse then confirms 70. The number of unresolved pairs falls from 2 to 1 to 0.</text>
+<text x="30.00" y="471.00" text-anchor="start" font-size="17" fill="#425C70" font-weight="400">Paris revises 118 to 120 cases. Berlin then confirms 70. The number of unresolved pairs falls from 2 to 1 to 0.</text>
 </svg>

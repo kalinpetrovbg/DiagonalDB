@@ -63,7 +63,7 @@ def matrix():
     reports = read(DOCS.parent / "crates/diagonal-bench/data/warehouse.csv")
     sites = list(dict.fromkeys(r[key] for r in reports for key in ("reporter", "peer")))
     fig = Figure(490, "The main diagonal counts unresolved partners",
-                 "Varna corrects 118 to 120 cases and Ruse confirms 70. "
+                 "Paris corrects 118 to 120 cases and Berlin confirms 70. "
                  "The four counts change from 1, 2, 1, 0 to all zeros.")
     fig.text(30, 76, "Each row reports cases with the sites across the top. A dash means no statement.", 18, MUTED)
     for x, batch, label in [(30, 1, "Initial reports"), (548, 3, "After both corrections")]:
@@ -87,7 +87,7 @@ def matrix():
                           (475, "#E0F3EF", "Agreement"), (686, "#F1F5F8", "Neither site reported")]:
         fig.rect(x, 419, 19, 19, fill, 4)
         fig.text(x + 30, 435, name)
-    fig.text(30, 471, "Varna revises 118 to 120 cases. Ruse then confirms 70. The number of unresolved pairs falls from 2 to 1 to 0.", 17, MUTED)
+    fig.text(30, 471, "Paris revises 118 to 120 cases. Berlin then confirms 70. The number of unresolved pairs falls from 2 to 1 to 0.", 17, MUTED)
     return fig.output()
 
 

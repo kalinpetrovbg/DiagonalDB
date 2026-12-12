@@ -23,23 +23,23 @@ example. The row name identifies the author, who can be the sender or receiver.
 
 ![Cases reported by four warehouses before and after the two corrections](img/warehouse.svg)
 
-| Batch | Change | Sofia | Varna | Ruse | Burgas | Distinct unresolved pairs |
+| Batch | Change | London | Paris | Berlin | Athens | Distinct unresolved pairs |
 |---|---|---:|---:|---:|---:|---:|
 | 1 | Load seven reports for four pairs | 1 | 2 | 1 | 0 | 2 |
-| 2 | Varna corrects its count for Sofia from 118 to 120 | 0 | 1 | 1 | 0 | 1 |
-| 3 | Ruse reports the 70 cases already recorded by Varna | 0 | 0 | 0 | 0 | 0 |
+| 2 | Paris corrects its count for London from 118 to 120 | 0 | 1 | 1 | 0 | 1 |
+| 3 | Berlin reports the 70 cases already recorded by Paris | 0 | 0 | 0 | 0 | 0 |
 
-Immediately after batch 1, `mirror("Varna", "Sofia")` returns 118 followed by
-120. `diagonal("Varna")` returns Ruse and Sofia with the two values for each.
-`get("Varna", "Varna")` returns 2. The numeric reports in Varna's column
+Immediately after batch 1, `mirror("Paris", "London")` returns 118 followed by
+120. `diagonal("Paris")` returns Berlin and London with the two values for each.
+`get("Paris", "Paris")` returns 2. The numeric reports in Paris's column
 sum to 120. The count of 2 never enters that sum. After the final batch
 the column sum is 190 and the discrepancy count is zero. That sum measures
-the volume reported by Varna's partners. Calculating the change in stock
+the volume reported by Paris's partners. Calculating the change in stock
 also requires the direction of each shipment.
 
 A missing report and two different quantities need different follow-up.
-For Sofia and Varna, the operator checks the original count. For Varna
-and Ruse, the operator asks Ruse to confirm. A correction is another
+For London and Paris, the operator checks the original count. For Paris
+and Berlin, the operator asks Berlin to confirm. A correction is another
 statement in the reporter's own row. The database supplies no rule for
 choosing the correct quantity.
 
@@ -119,15 +119,15 @@ the pair can use one lane lock. The two counts may still live on other
 lanes, so an update to one pair can lock up to three lanes. Concurrent
 edits involving the same name can contend on its count.
 
-In the example, the ID order is Sofia (0), Varna (1), Ruse (2), Burgas (3).
+In the example, the ID order is London (0), Paris (1), Berlin (2), Athens (3).
 With eight lanes the second batch touches three lanes.
 
 | Public coordinates or internal entry | Lane | Batch 2 effect |
 |---|---:|---|
-| Varna → Sofia and Sofia → Varna | 1 | Write 120 on Varna's side, compare it with Sofia's 120 |
+| Paris → London and London → Paris | 1 | Write 120 on Paris's side, compare it with London's 120 |
 | Both index markers for the pair | 1 | Remove them |
-| Sofia → Sofia | 0 | Decrement 1 to 0 |
-| Varna → Varna | 2 | Decrement 2 to 1 |
+| London → London | 0 | Decrement 1 to 0 |
+| Paris → Paris | 2 | Decrement 2 to 1 |
 
 The main diagonal holds logical counts. The physical rule groups equal
 coordinate sums modulo the lane count. For even `N`, counter locations

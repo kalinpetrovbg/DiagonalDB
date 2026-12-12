@@ -28,9 +28,9 @@ name order. Its numbers follow the same order as its names.
 
 | Batch | Expected unresolved pairs | What to check |
 |---|---:|---|
-| 1 | 2 | Ruse / Varna reports missing / 70. Sofia / Varna reports 120 / 118. |
-| 2 | 1 | The discrepancy between Sofia and Varna has cleared at both endpoints. |
-| 3 | 0 | All four counts are zero after Ruse confirms receipt. |
+| 1 | 2 | Berlin / Paris reports missing / 70. London / Paris reports 120 / 118. |
+| 2 | 1 | The discrepancy between London and Paris has cleared at both endpoints. |
+| 3 | 0 | All four counts are zero after Berlin confirms receipt. |
 
 An unresolved pair is a business result. Invalid input or a mismatch
 between the index and the scan makes the command fail. The runner is
@@ -62,13 +62,13 @@ with the following sample and run the same command again.
 
 ```csv
 batch,reporter,peer,cases
-1,Sofia,Varna,120
-1,Varna,Sofia,118
-2,Varna,Sofia,120
+1,London,Paris,120
+1,Paris,London,118
+2,Paris,London,120
 ```
 
-Batch 1 reports a difference of two cases. Batch 2 clears it when Varna
-corrects its own count. Sofia's statement stays at 120 throughout.
+Batch 1 reports a difference of two cases. Batch 2 clears it when Paris
+corrects its own count. London's statement stays at 120 throughout.
 
 | Field | Rule |
 |---|---|

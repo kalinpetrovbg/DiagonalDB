@@ -16,9 +16,9 @@ in the same transaction as the reports.
 
 ## Try it
 
-Sofia reports shipping **120 cases** to Varna. Varna records **118**.
-Varna also reports sending **70 cases** to Ruse, which has yet to reply.
-What should the operator in Varna check?
+London reports shipping **120 cases** to Paris. Paris records **118**.
+Paris also reports sending **70 cases** to Berlin, which has yet to reply.
+What should the operator in Paris check?
 
 From the repository root, run the four-warehouse example with stable Rust and Cargo.
 
@@ -26,15 +26,15 @@ From the repository root, run the four-warehouse example with stable Rust and Ca
 cargo run --locked -p diagonal-bench -- pilot
 ```
 
-After the first batch, `db.diagonal("Varna")?` gives the operator two items.
+After the first batch, `db.diagonal("Paris")?` gives the operator two items.
 
-| Partner | Varna reports | Partner reports | Next action |
+| Partner | Paris reports | Partner reports | Next action |
 |---|---:|---:|---|
-| Ruse | 70 | Missing | Ask Ruse to confirm receipt. |
-| Sofia | 118 | 120 | Check the two-case difference against the delivery record. |
+| Berlin | 70 | Missing | Ask Berlin to confirm receipt. |
+| London | 118 | 120 | Check the two-case difference against the delivery record. |
 
-Varna corrects 118 to 120. That clears the discrepancy for **both** Sofia
-and Varna. Ruse then confirms 70. The pilot uses a temporary directory.
+Paris corrects 118 to 120. That clears the discrepancy for **both** London
+and Paris. Berlin then confirms 70. The pilot uses a temporary directory.
 After each batch it reopens the store and checks the results. The expected
 sequence of unresolved pair counts is **2 → 1 → 0**.
 
@@ -42,19 +42,19 @@ sequence of unresolved pair counts is **2 → 1 → 0**.
 
 ## Why the diagonal matters
 
-The same names appear on both axes. **Varna's row** holds its reports.
-**Varna's column** holds its partners' reports about Varna. The cell where
-they meet, **Varna × Varna**, counts the partners whose reports differ or
+The same names appear on both axes. **Paris's row** holds its reports.
+**Paris's column** holds its partners' reports about Paris. The cell where
+they meet, **Paris × Paris**, counts the partners whose reports differ or
 are missing on one side. Each unresolved pair contributes one to each end.
 
-![The diagonal counts for Sofia, Varna, Ruse and Burgas go from 1, 2, 1, 0 to all zeros after two updates.](docs/img/warehouse.svg)
+![The diagonal counts for London, Paris, Berlin and Athens go from 1, 2, 1, 0 to all zeros after two updates.](docs/img/warehouse.svg)
 
 | Question | Rust query | Result before corrections |
 |---|---|---|
-| How many partners need attention? | `db.get("Varna", "Varna")?` | 2 |
-| What did each side report? | `db.mirror("Varna", "Sofia")?` | 118 and 120 |
-| Which partners need attention? | `db.diagonal("Varna")?` | Ruse and Sofia, with missing values marked |
-| What did everyone report, including matches? | `db.row_and_column("Sofia")?` | Ruse (40 / 40) and Varna (120 / 118) |
+| How many partners need attention? | `db.get("Paris", "Paris")?` | 2 |
+| What did each side report? | `db.mirror("Paris", "London")?` | 118 and 120 |
+| Which partners need attention? | `db.diagonal("Paris")?` | Berlin and London, with missing values marked |
+| What did everyone report, including matches? | `db.row_and_column("London")?` | Berlin (40 / 40) and Paris (120 / 118) |
 
 The count is a point lookup. A sparse index tracks the partners to include
 in `diagonal`. Each paired query reads both sides at one snapshot, so a
@@ -118,7 +118,7 @@ diagonal-store = { path = "../DiagonalDB/crates/diagonal-store" }
 ```
 
 Put this example in `src/main.rs` and run `cargo run` from that project.
-It uses the three reports involving Varna. Start with a fresh data directory.
+It uses the three reports involving Paris. Start with a fresh data directory.
 
 ```rust
 use diagonal_store::{Options, Store, Tx, Value};
@@ -126,24 +126,24 @@ use diagonal_store::{Options, Store, Tx, Value};
 fn main() -> diagonal_store::Result<()> {
     let db = Store::open_paired("warehouse-day-1", Options::default())?;
     let mut reports = Tx::new();
-    reports.set("Sofia", "Varna", 120)
-        .set("Varna", "Sofia", 118)
-        .set("Varna", "Ruse", 70);
+    reports.set("London", "Paris", 120)
+        .set("Paris", "London", 118)
+        .set("Paris", "Berlin", 70);
     db.commit(reports)?;
 
-    assert_eq!(db.get("Varna", "Varna")?, Some(Value::Int(2)));
-    for d in db.diagonal("Varna")? {
+    assert_eq!(db.get("Paris", "Paris")?, Some(Value::Int(2)));
+    for d in db.diagonal("Paris")? {
         println!("{}  {:?} / {:?}", d.peer, d.values.forward, d.values.reverse);
     }
 
     let mut correction = Tx::new();
-    correction.set("Varna", "Sofia", 120);
+    correction.set("Paris", "London", 120);
     db.commit(correction)?;
 
-    assert_eq!(db.get("Sofia", "Sofia")?, Some(Value::Int(0)));
-    let remaining = db.diagonal("Varna")?;
+    assert_eq!(db.get("London", "London")?, Some(Value::Int(0)));
+    let remaining = db.diagonal("Paris")?;
     assert_eq!(remaining.len(), 1);
-    assert_eq!(remaining[0].peer, "Ruse");
+    assert_eq!(remaining[0].peer, "Berlin");
     assert_eq!(remaining[0].values.reverse, None);
     Ok(())
 }
@@ -163,11 +163,11 @@ cargo run --release --locked -p diagonal-mcp -- --data warehouse-mcp
 ```
 
 Send one JSON-RPC message per line over standard input. In a fresh store,
-the second call returns Ruse and Sofia with the two sets of reports above.
+the second call returns Berlin and London with the two sets of reports above.
 
 ```jsonl
-{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"write","arguments":{"ops":[{"op":"set","row":"Sofia","column":"Varna","value":120},{"op":"set","row":"Varna","column":"Sofia","value":118},{"op":"set","row":"Varna","column":"Ruse","value":70}]}}}
-{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"diagonal","arguments":{"row":"Varna"}}}
+{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"write","arguments":{"ops":[{"op":"set","row":"London","column":"Paris","value":120},{"op":"set","row":"Paris","column":"London","value":118},{"op":"set","row":"Paris","column":"Berlin","value":70}]}}}
+{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"diagonal","arguments":{"row":"Paris"}}}
 ```
 
 Both modes offer `get`, `row`, `column`, `write`, `aggregate` and `stats`.
