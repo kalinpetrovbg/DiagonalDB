@@ -4,6 +4,8 @@
 
 # DiagonalDB
 
+[Концепция на български](docs/paired-matrix.bg.md) · [Measurements](docs/paired-matrix.md#measurements) · [First steps](docs/first-steps.md)
+
 **Which pairs disagree, and what did each side say?**
 
 DiagonalDB is an embedded Rust prototype for comparing independent statements
@@ -31,6 +33,22 @@ The same pattern can compare quantities shipped and received between sites,
 or the link states reported by two network endpoints. It works best when
 the application frequently asks what still needs attention and most pairs
 agree. One matrix stores **one current statement per direction per pair**.
+
+## Try it with four warehouses
+
+Two reports disagree on the number of cases. Another report lacks a reply.
+Each warehouse can correct its own number without editing its partner's row.
+
+![Two reported issues among four warehouses disappear after two corrections](docs/img/warehouse.svg)
+
+```sh
+cargo run --locked -p diagonal-bench -- pilot
+```
+
+The [sample](crates/diagonal-bench/data/warehouse.csv) runs in a fresh temporary
+directory. After each batch the pilot seals the store, reopens it and checks
+the index against a full comparison. The expected unresolved pair counts
+are **2 → 1 → 0**. [Replay your own reports](docs/first-steps.md).
 
 ## Rust API
 
@@ -87,6 +105,17 @@ lanes. A symmetric hash can also keep both directions together. The
 [benchmark and its controls](docs/paired-matrix.md) separate the effects of
 placement and indexing.
 
+## Where the index pays off
+
+![Times and sealed sizes for two different levels of disagreement](docs/img/paired-costs.svg)
+
+With 82 differences among 8,192 partners, indexed reads took 32.70 µs and
+the plain scan took 2,681.19 µs. Single-cell commits rose from 2.50 to
+4.50 µs. The plain scan won when all pairs differed. These are medians
+from a synthetic workload comparing two paths in DiagonalDB. The
+[density experiment](docs/paired-matrix.md#when-does-a-scan-win) includes
+eight points between full agreement and full disagreement.
+
 ## Run locally
 
 The Rust workspace uses only local crates and the standard library.
@@ -120,6 +149,7 @@ docker run -i --rm -v diagonaldb-paired:/data diagonaldb-mcp
 
 ## Design notes
 
+- [Pilot, acceptance checks and next experiments](docs/first-steps.md)
 - [Pair semantics, measured costs and SQLite control](docs/paired-matrix.md)
 - [Sparse storage, concurrency and recovery](docs/phase1-engine.md)
 - [Diagonal and banded placement experiments](docs/diagonal-storage.md)

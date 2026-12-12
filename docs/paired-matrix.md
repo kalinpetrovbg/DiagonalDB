@@ -1,5 +1,7 @@
 # Reconciling pairs with a shared axis
 
+[Български](paired-matrix.bg.md) · [Run the pilot](first-steps.md) · [Storage and recovery](phase1-engine.md)
+
 Consider a transfer between warehouses. For one reporting period, site A
 records 120 cases sent to B. Site B independently records 118 received
 from A. A row lets A review its statements. A column lets A review what
@@ -11,6 +13,33 @@ The application must use comparable units, names and reporting periods.
 The prototype compares one current value per direction. Multiple deliveries
 between the same two sites need a shared convention, such as a total for a
 specific day in a dedicated matrix.
+
+## What changes in a transaction?
+
+The [warehouse fixture](../crates/diagonal-bench/data/warehouse.csv) represents
+one day. Each row is a reporter. The opposite cells are two reports about
+the **same** shipment. There is only one shipment direction per pair in this
+example. The row name identifies the author, who can be the sender or receiver.
+
+![Cases reported by four warehouses before and after the two corrections](img/warehouse.svg)
+
+| Batch | Change | Sofia | Varna | Ruse | Burgas | Distinct unresolved pairs |
+|---|---|---:|---:|---:|---:|---:|
+| 1 | Load seven reports for four pairs | 1 | 2 | 1 | 0 | 2 |
+| 2 | Varna corrects its count for Sofia from 118 to 120 | 0 | 1 | 1 | 0 | 1 |
+| 3 | Ruse reports the 70 cases already recorded by Varna | 0 | 0 | 0 | 0 | 0 |
+
+Immediately after batch 1, `mirror("Varna", "Sofia")` returns 118 followed by
+120. `diagonal("Varna")` returns Ruse and Sofia with the two values for each.
+`get("Varna", "Varna")` returns 2. The numeric reports in Varna's column
+sum to 120. The count of 2 never enters that sum. After the final batch
+the column sum is 190 and the discrepancy count is zero.
+
+A missing report and two different quantities need different follow-up.
+For Sofia and Varna, the operator checks the original count. For Varna
+and Ruse, the operator asks Ruse to confirm. A correction is another
+statement in the reporter's own row. The database supplies no rule for
+choosing the correct quantity.
 
 ## Invariant
 
@@ -27,6 +56,19 @@ normalize case, time zones or units. A value of `1` differs from `1.0`.
 | 120 | absent | 1 |
 | null | absent | 1 |
 | null | null | 0 |
+
+For a fixed snapshot let `D(a,b)` be 1 when the optional values in
+opposite cells differ and 0 otherwise. Then
+
+```text
+M[a,a] = sum over b != a of D(a,b)
+unresolved pairs = (sum over a of M[a,a]) / 2
+```
+
+Every pair is counted once at each end. If a batch changes both directions
+of the same pair, only the final state matters. The second identity is
+useful for checking a quiescent store. Separate reads can see different
+commits while writers are active.
 
 For a name in the shared catalog, `M[a,a]` is the number of distinct peers
 `b` whose two statements differ. A single disagreement contributes one to
@@ -71,6 +113,21 @@ the pair can use one lane lock. The two counts may still live on other
 lanes, so an update to one pair can lock up to three lanes. Concurrent
 edits involving the same name can contend on its count.
 
+In the example, the ID order is Sofia (0), Varna (1), Ruse (2), Burgas (3).
+With eight lanes the second batch touches three lanes.
+
+| Public coordinates or internal entry | Lane | Batch 2 effect |
+|---|---:|---|
+| Varna → Sofia and Sofia → Varna | 1 | Write 120 on Varna's side, compare it with Sofia's 120 |
+| Both index markers for the pair | 1 | Remove them |
+| Sofia → Sofia | 0 | Decrement 1 to 0 |
+| Varna → Varna | 2 | Decrement 2 to 1 |
+
+The main diagonal holds logical counts. The physical rule groups equal
+coordinate sums modulo the lane count. For even `N`, counter locations
+`2a mod N` use only half the lanes. A popular site can serialize otherwise
+independent corrections through the lane that holds its count.
+
 The `PairHash` control also keeps both directions together. With diagonal
 placement every run of `N` consecutive partner IDs visits each lane once.
 That guarantee concerns the ID sequence. Sparse or correlated accesses
@@ -91,9 +148,16 @@ both directions for every result can cost more than a scan.
 
 ## Measurements
 
+![Read latency, commit latency and sealed bytes for plain and indexed matrices](img/paired-costs.svg)
+
+The chart uses the [54 trial summaries](data/paired.csv). A plain read joins
+the two public slices in the caller. An indexed read returns the same
+ordered list of differing peers, including both values. The reported
+speedup applies to this operation and this workload.
+
 On the 82-difference workload, reading the list with diagonal placement
 took **32.70 µs** at the median with the index and **2,681.19 µs** by joining
-the row and column in the caller. That is about **82×** lower elapsed time
+the row and column in the caller. That is a speed ratio of about **82×**
 for this query. The median single-cell commit took **4.50 µs** with the
 index versus **2.50 µs** without it.
 
@@ -138,14 +202,67 @@ rows as a reference implementation for the same task.
 | 8192 | diagonal | index | 3982.95 | 7313.42 | 4.30 | 9.70 | 2,778,304 |
 | 8192 | SQLite | partial indexes | 6015.83 | 24665.10 | 51.30 | 126.41 | 12,021,760 |
 
+## When does a scan win?
+
+The [density experiment](../crates/diagonal-bench/src/paired.rs) asks a
+separate question about the **read path**. It compares three ways to get
+the same list at ten fractions of disagreement.
+
+- **Index** reads the peer index using `diagonal`.
+- **Paired** joins `row` and `column` in the same store as the index. This
+  isolates the choice of query on data that already has an index.
+- **Plain** performs the join in a separate table with the same statements,
+  independent axes and no materialized counters or discrepancy entries.
+  This comparison also changes storage costs.
+
+![Median read times for ten fractions of differing partners, with separate paired and plain scans](img/density.svg)
+
+At 50% the index took 1.718 ms and scanning that paired store took 3.025 ms.
+At 75% the same two timings were 3.134 and 3.227 ms. A **separate plain
+table** took 2.849 ms at that point. With all pairs differing, a scan of
+the paired store took 3.291 ms against 3.472 ms for the index.
+
+The measurements do not establish a fixed switch point. At 75% the three
+indexed p50s ranged from 2.691 to 5.258 ms. The two public calls used in
+the scans are also safe to compare here only because the benchmark has no
+concurrent writers. A production scan path would have to read both slices
+at one snapshot. See the [experiment plan](first-steps.md#next-experiments).
+
+### Density trial design
+
+The [90 rows](data/density.csv) record three trials × ten fractions × three
+queries on Linux in Docker on 2026-12-12. Each trial uses eight hubs, 8,192
+peers per hub, eight lanes, diagonal placement, a sealed and reopened
+database and 128 timed reads per query per fraction. For each hub the
+benchmark shuffles the peers using a seed derived from the trial and hub
+numbers. It takes the first `k` ranks as differences, so increasing `k`
+retains previous differences. Every hub has exactly the target number.
+The query measured first rotates across trials.
+
+Before timing, the program compares both ordered lists and both values
+against the plain scan and verifies the diagonal count for each hub.
+The plotted value is the median of three trial medians. These rows come
+from a different workload than the 24-hub table above. That table uses
+a regular stride of 100 for its sparse case. With eight lanes this stride
+visits only two lane residues per hub, which can affect placement comparisons.
+
 ## Reproduce the measurements
 
 ```sh
 cargo run --release --locked -p diagonal-bench -- paired
 python crates/diagonal-bench/sqlite_paired.py
+cargo run --release --locked -p diagonal-bench -- density
+python docs/figures.py --check
 ```
 
-Pass `--quick` at the end of both commands for a smaller workload.
+Run the first two commands three times to reproduce the baseline protocol.
+The third command runs all three density trials and prints CSV. Add `--quick`
+to a benchmark command to exercise the code on a smaller sample. The last
+command checks that the committed figures match the recorded CSVs. Regenerate
+them with `python docs/figures.py` using Python 3.10 or later. Each CSV row
+summarizes one configuration in one trial. Individual timings are not stored.
+
+### Baseline trial design
 
 - The [Rust benchmark](../crates/diagonal-bench/src/paired.rs) loads 24
   rows with 8,192 common peers each. Each of the 196,608 pairs has two

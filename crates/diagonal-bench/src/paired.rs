@@ -6,10 +6,10 @@ use std::time::Instant;
 use diagonal_store::{Difference, Durability, Mirror, Options, Placement, Store, Tx, Value};
 
 use crate::engine::{disk_bytes, BenchDir};
-use crate::workload::percentile;
+use crate::workload::{percentile, Rng};
 
 /// Sparse full outer join of a row and a column. Preserve one-sided values.
-fn scan(db: &Store, name: &str) -> Vec<Difference> {
+pub(super) fn scan(db: &Store, name: &str) -> Vec<Difference> {
     let mut row = db.row(name).map(|r| r.fields).unwrap_or_default();
     row.remove(name);
     let mut diffs = Vec::new();
@@ -142,6 +142,124 @@ pub fn run(scale: usize) {
             (Placement::Diagonal, true),
         ] {
             measure(&hubs, &peers, every, placement, indexed);
+        }
+    }
+}
+
+/// A shuffled rank per peer lets each successive fraction include all the
+/// earlier differences. Different hubs do not systematically hit the same lanes.
+fn ranks(width: usize, run: usize, hub: usize) -> Vec<usize> {
+    let mut rng = Rng::new((run as u64) << 32 | hub as u64);
+    let mut ranks: Vec<_> = (0..width).collect();
+    for i in (1..width).rev() {
+        ranks.swap(i, rng.below(i + 1));
+    }
+    ranks
+}
+
+fn density_store(
+    dir: &BenchDir,
+    paired: bool,
+    hubs: &[String],
+    peers: &[String],
+    run: usize,
+    k: usize,
+) -> Store {
+    let opts = Options {
+        lanes: 8,
+        placement: Placement::Diagonal,
+        durability: Durability::Write,
+        ..Options::default()
+    };
+    let open = || {
+        if paired {
+            Store::open_paired(&dir.0, opts)
+        } else {
+            Store::open(&dir.0, opts)
+        }
+        .unwrap()
+    };
+    let db = open();
+    for (i, hub) in hubs.iter().enumerate() {
+        let rank = ranks(peers.len(), run, i);
+        let mut tx = Tx::new();
+        for (j, peer) in peers.iter().enumerate() {
+            tx.set(hub, peer, 0).set(peer, hub, i64::from(rank[j] < k));
+        }
+        db.commit(tx).unwrap();
+    }
+    db.seal().unwrap();
+    drop(db);
+    open()
+}
+
+/// Compare two ways of reading the same paired store, plus a plain store
+/// with the same statements. Each timed read returns a sorted list of peers
+/// and both values. The separate row and column calls require a quiet store.
+pub fn density(scale: usize) {
+    let (runs, count, width, rounds) = if scale > 1 {
+        (1, 4, 512_usize, 4)
+    } else {
+        (3, 8, 8192_usize, 16)
+    };
+    let hubs: Vec<_> = (0..count).map(|i| format!("h{i:03}")).collect();
+    let peers: Vec<_> = (0..width).map(|i| format!("p{i:05}")).collect();
+    println!("run,hubs,peers,differences,query,reads,read_p50_us,read_p99_us");
+    for run in 1..=runs {
+        for pct in [0, 1, 5, 10, 25, 50, 65, 75, 90, 100] {
+            let k = (width * pct + 50) / 100;
+            let (a, b) = (BenchDir::new(), BenchDir::new());
+            let paired = density_store(&a, true, &hubs, &peers, run, k);
+            let plain = density_store(&b, false, &hubs, &peers, run, k);
+            for hub in &hubs {
+                let expected = scan(&plain, hub);
+                assert_eq!(expected.len(), k);
+                assert_eq!(scan(&paired, hub), expected);
+                assert_eq!(paired.diagonal(hub).unwrap(), expected);
+                assert_eq!(paired.get(hub, hub).unwrap(), Some(Value::Int(k as i64)));
+            }
+
+            // Rotate the timing order so each query runs first once.
+            let mut queries = ["index", "paired_scan", "plain_scan"];
+            queries.rotate_left(run - 1);
+            let reads = count * rounds;
+            for query in queries {
+                let (p50, p99) = latency(reads, |i| {
+                    let hub = &hubs[i % count];
+                    black_box(match query {
+                        "index" => paired.diagonal(hub).unwrap(),
+                        "paired_scan" => scan(&paired, hub),
+                        _ => scan(&plain, hub),
+                    });
+                });
+                println!("{run},{count},{width},{k},{query},{reads},{p50:.2},{p99:.2}");
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn density_uses_exact_nested_counts_and_compares_both_values() {
+        let hubs = ["A".to_string(), "B".to_string()];
+        let peers: Vec<_> = (0..19).map(|i| format!("peer{i}")).collect();
+        let mut previous = Vec::new();
+        for k in [0, 1, 8, 19] {
+            let (a, b) = (BenchDir::new(), BenchDir::new());
+            let paired = density_store(&a, true, &hubs, &peers, 2, k);
+            let plain = density_store(&b, false, &hubs, &peers, 2, k);
+            let got = paired.diagonal("A").unwrap();
+            assert_eq!(got.len(), k);
+            assert!(previous.iter().all(|d| got.contains(d)));
+            assert_eq!(got, scan(&plain, "A"));
+            assert_eq!(got, scan(&paired, "A"));
+            assert!(got
+                .iter()
+                .all(|d| d.values.forward == Some(0.into()) && d.values.reverse == Some(1.into())));
+            previous = got;
         }
     }
 }
