@@ -1,57 +1,195 @@
 [
   {
+    "name": "get",
+    "description": "Read a cell with a presence flag. A stored null is present.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "row": {
+          "type": "string"
+        },
+        "column": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "row",
+        "column"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
     "name": "row",
-    "description": "Everything about one entity in one read: table fields and JSON documents (as one object), outgoing graph edges, embeddings and history. Use this first when you need to know about an entity.",
-    "inputSchema": {"type": "object", "properties": {"entity": {"type": "string", "description": "Entity id, e.g. \"customer/42\""}}, "required": ["entity"]}
+    "description": "Read a row as a map from literal column names to values.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "row": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "row"
+      ],
+      "additionalProperties": false
+    }
   },
   {
     "name": "column",
-    "description": "One field across all entities that have it, e.g. every customer's plan. Returns the count and the first `limit` (entity, value) pairs.",
-    "inputSchema": {"type": "object", "properties": {"path": {"type": "string", "description": "Field path, e.g. \"plan\" or \"ticket.status\""}, "limit": {"type": "integer", "default": 100}}, "required": ["path"]}
-  },
-  {
-    "name": "shape",
-    "description": "One shape of data across all entities: table, json, graph, vector or history. Returns the count and the first `limit` entities with only that shape.",
-    "inputSchema": {"type": "object", "properties": {"shape": {"type": "string", "enum": ["table", "json", "graph", "vector", "history"]}, "limit": {"type": "integer", "default": 20}}, "required": ["shape"]}
-  },
-  {
-    "name": "get",
-    "description": "The value of one field of one entity.",
-    "inputSchema": {"type": "object", "properties": {"entity": {"type": "string"}, "path": {"type": "string"}}, "required": ["entity", "path"]}
+    "description": "Read a column and return its total count and the first values.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "column": {
+          "type": "string"
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 100
+        }
+      },
+      "required": [
+        "column"
+      ],
+      "additionalProperties": false
+    }
   },
   {
     "name": "write",
-    "description": "Apply several writes atomically (all or nothing). Each op is an object with \"op\" and its arguments: set {entity, path, value} (an object or array value stores a JSON document), remove {entity, path}, link {entity, label, target, value?}, unlink {entity, label, target}, set_vector {entity, name, values}, record {entity, name, bucket, value}.",
-    "inputSchema": {"type": "object", "properties": {"ops": {"type": "array", "items": {"type": "object", "properties": {"op": {"type": "string", "enum": ["set", "remove", "link", "unlink", "set_vector", "record"]}}, "required": ["op"]}}}, "required": ["ops"]}
+    "description": "Atomically set or remove cells. The final edit to a cell wins.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "ops": {
+          "type": "array",
+          "items": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "op": {
+                    "const": "set"
+                  },
+                  "row": {
+                    "type": "string"
+                  },
+                  "column": {
+                    "type": "string"
+                  },
+                  "value": {
+                    "type": [
+                      "number",
+                      "string",
+                      "boolean",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "op",
+                  "row",
+                  "column",
+                  "value"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "op": {
+                    "const": "remove"
+                  },
+                  "row": {
+                    "type": "string"
+                  },
+                  "column": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "op",
+                  "row",
+                  "column"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          }
+        }
+      },
+      "required": [
+        "ops"
+      ],
+      "additionalProperties": false
+    }
   },
   {
-    "name": "in_edges",
-    "description": "Entities that have an edge `label` pointing to `entity`, e.g. who bought a product.",
-    "inputSchema": {"type": "object", "properties": {"entity": {"type": "string"}, "label": {"type": "string"}, "limit": {"type": "integer", "default": 100}}, "required": ["entity", "label"]}
+    "name": "mirror",
+    "description": "Read both directions of a pair of distinct names at one snapshot.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "row": {
+          "type": "string"
+        },
+        "column": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "row",
+        "column"
+      ],
+      "additionalProperties": false
+    }
   },
   {
-    "name": "out_edges",
-    "description": "Edges leaving `entity`, optionally only those with `label`.",
-    "inputSchema": {"type": "object", "properties": {"entity": {"type": "string"}, "label": {"type": "string"}}, "required": ["entity"]}
+    "name": "diagonal",
+    "description": "Count differences and list the first differing peers with both statements.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "row": {
+          "type": "string"
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 100
+        }
+      },
+      "required": [
+        "row"
+      ],
+      "additionalProperties": false
+    }
   },
   {
     "name": "aggregate",
-    "description": "Count, sum, min, max and mean of a numeric field over all entities, or of one time bucket of a series when `series` and `bucket` are given instead of `path`.",
-    "inputSchema": {"type": "object", "properties": {"path": {"type": "string"}, "series": {"type": "string"}, "bucket": {"type": "integer"}}}
-  },
-  {
-    "name": "nearest",
-    "description": "The k entities whose embedding `name` is most similar (cosine) to `vector`.",
-    "inputSchema": {"type": "object", "properties": {"name": {"type": "string"}, "vector": {"type": "array", "items": {"type": "number"}}, "k": {"type": "integer", "default": 5}}, "required": ["name", "vector"]}
-  },
-  {
-    "name": "history",
-    "description": "The points of one series of an entity, in time order.",
-    "inputSchema": {"type": "object", "properties": {"entity": {"type": "string"}, "name": {"type": "string"}}, "required": ["entity", "name"]}
+    "description": "Return count, sum, min, max and mean of numeric cells in a column. Excludes the derived count in paired mode.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "column": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "column"
+      ],
+      "additionalProperties": false
+    }
   },
   {
     "name": "stats",
-    "description": "Size and layout of the store: entities, keys, cells per lane, lane imbalance.",
-    "inputSchema": {"type": "object", "properties": {}}
+    "description": "Read storage statistics including physical cells and lane balance.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "required": [],
+      "additionalProperties": false
+    }
   }
 ]

@@ -1,0 +1,10 @@
+batch,reporter,peer,cases
+1,Sofia,Varna,120
+1,Varna,Sofia,118
+1,Varna,Ruse,70
+1,Sofia,Ruse,40
+1,Ruse,Sofia,40
+1,Ruse,Burgas,65
+1,Burgas,Ruse,65
+2,Varna,Sofia,120
+3,Ruse,Varna,70

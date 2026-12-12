@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 
-use diagonal_store::{Durability, Json, Options, Placement, Store, Tx, Value};
+use diagonal_store::{Durability, EntityView, Options, Placement, Store, Tx, Value};
 
 const THREADS: usize = 4;
 
@@ -39,11 +39,11 @@ fn opts(placement: Placement, durability: Durability) -> Options {
 }
 
 /// Every entity's whole row, for comparing two stores.
-fn snapshot(db: &Store, entities: usize) -> BTreeMap<String, Json> {
+fn snapshot(db: &Store, entities: usize) -> BTreeMap<String, EntityView> {
     (0..entities)
         .map(|e| format!("e/{e}"))
         .chain(["hot".to_string()])
-        .filter_map(|name| db.row(&name).map(|v| (name, v.to_json())))
+        .filter_map(|name| db.row(&name).map(|v| (name, v)))
         .collect()
 }
 
@@ -58,7 +58,7 @@ fn the_store_is_shared_between_threads() {
 #[test]
 fn concurrent_writers_lose_nothing() {
     for durability in [Durability::Sync, Durability::Write, Durability::Buffer] {
-        for placement in [Placement::Diagonal, Placement::ByRow, Placement::Shapes(1)] {
+        for placement in [Placement::Diagonal, Placement::ByRow, Placement::Banded(2)] {
             let dir = TempDir::new(&format!("writers-{durability:?}-{placement}"));
             let o = opts(placement, durability);
             let per = if durability == Durability::Sync {
@@ -76,7 +76,7 @@ fn concurrent_writers_lose_nothing() {
                                 let mut tx = Tx::new();
                                 tx.set(&format!("e/{}", t * per + i), "n", i as i64)
                                     .set("hot", &format!("t{t}"), i as i64)
-                                    .link(&format!("e/{}", t * per + i), "by", &format!("w/{t}"));
+                                    .set(&format!("e/{}", t * per + i), &format!("w/{t}"), true);
                                 db.commit(tx).unwrap();
                             }
                         });
@@ -86,10 +86,10 @@ fn concurrent_writers_lose_nothing() {
                 for t in 0..THREADS {
                     assert_eq!(
                         hot.fields.get(&format!("t{t}")),
-                        Some(&Json::from(Value::Int(per as i64 - 1))),
+                        Some(&Value::Int(per as i64 - 1)),
                         "{durability:?} {placement}"
                     );
-                    assert_eq!(db.in_edges(&format!("w/{t}"), "by").len(), per);
+                    assert_eq!(db.column(&format!("w/{t}")).unwrap().len(), per);
                 }
                 assert_eq!(db.aggregate("n").unwrap().count as usize, THREADS * per);
                 snapshot(&db, THREADS * per)
@@ -112,7 +112,7 @@ fn a_reader_never_sees_half_a_transaction() {
     for placement in [
         Placement::Diagonal,
         Placement::Banded(4),
-        Placement::Shapes(2),
+        Placement::PairHash,
     ] {
         let dir = TempDir::new(&format!("atomic-{placement}"));
         let db = Store::open(&dir.0, opts(placement, Durability::Buffer)).unwrap();
@@ -135,7 +135,7 @@ fn a_reader_never_sees_half_a_transaction() {
                     let mut seen = 0;
                     while !done.load(Ordering::Acquire) {
                         let Some(view) = db.row("hot") else { continue };
-                        let values: Vec<&Json> =
+                        let values: Vec<&Value> =
                             fields.iter().filter_map(|f| view.fields.get(f)).collect();
                         assert_eq!(values.len(), fields.len(), "{placement}");
                         assert!(
@@ -149,78 +149,6 @@ fn a_reader_never_sees_half_a_transaction() {
             }
         });
     }
-}
-
-/// Writers replace a field with a scalar or with a document under the same
-/// path at the same time. A field is never both a scalar and a parent.
-#[test]
-fn concurrent_documents_stay_well_formed() {
-    for placement in [Placement::Diagonal, Placement::Shapes(1)] {
-        let dir = TempDir::new(&format!("docs-{placement}"));
-        let db = Store::open(&dir.0, opts(placement, Durability::Write)).unwrap();
-        let done = AtomicBool::new(false);
-        thread::scope(|s| {
-            let (db, done) = (&db, &done);
-            let writers: Vec<_> = (0..3)
-                .map(|t| {
-                    s.spawn(move || {
-                        for i in 0..800i64 {
-                            let mut tx = Tx::new();
-                            match (i + t) % 3 {
-                                0 => tx.set("e", "p", i),
-                                1 => tx.set("e", "p.x", i),
-                                _ => tx.set_doc(
-                                    "e",
-                                    "p",
-                                    Json::parse(&format!(r#"{{"y":{i},"z":[{i}]}}"#)).unwrap(),
-                                ),
-                            };
-                            db.commit(tx).unwrap();
-                        }
-                    })
-                })
-                .collect();
-            s.spawn(move || {
-                while !done.load(Ordering::Acquire) {
-                    if let Some(view) = db.row("e") {
-                        check_p(view.fields.get("p"), placement);
-                    }
-                }
-            });
-            for w in writers {
-                w.join().unwrap();
-            }
-            done.store(true, Ordering::Release);
-        });
-        check_p(db.row("e").unwrap().fields.get("p"), placement);
-        let scalar = db.get("e", "p").unwrap().is_some();
-        let children = ["p.x", "p.y", "p.z[0]"]
-            .iter()
-            .any(|p| db.get("e", p).unwrap().is_some());
-        assert!(
-            scalar != children,
-            "{placement}: scalar {scalar}, children {children}"
-        );
-    }
-}
-
-/// `p` is a number, or an object of `x` (set alone) and of `y` and `z`
-/// (set together by one document, so always with the same number).
-fn check_p(p: Option<&Json>, placement: Placement) {
-    let ok = match p {
-        Some(Json::Int(_)) => true,
-        Some(Json::Object(m)) => {
-            let doc = match (m.get("y"), m.get("z")) {
-                (Some(Json::Int(y)), Some(Json::Array(z))) => z == &[Json::Int(*y)],
-                (None, None) => true,
-                _ => false,
-            };
-            let x = m.get("x").is_none_or(|x| matches!(x, Json::Int(_)));
-            !m.is_empty() && doc && x && m.keys().all(|k| ["x", "y", "z"].contains(&k.as_str()))
-        }
-        _ => false,
-    };
-    assert!(ok, "{placement}: p = {p:?}");
 }
 
 /// Seals and compactions while threads write, read rows and scan columns.
@@ -419,4 +347,63 @@ fn scans_are_snapshots_across_lanes() {
     drop(db);
     let db = Store::open(&dir.0, o).unwrap();
     assert_eq!(db.aggregate("balance").unwrap().sum, total);
+}
+
+#[test]
+fn concurrent_updates_share_a_counter_and_publish_whole_pairs() {
+    let dir = TempDir::new("paired");
+    let o = opts(Placement::Diagonal, Durability::Write);
+    let db = Store::open_paired(&dir.0, o).unwrap();
+    let mut tx = Tx::new();
+    for t in 0..THREADS {
+        tx.set("hub", &format!("left{t}"), 1)
+            .set("hub", &format!("right{t}"), 1)
+            .set(&format!("right{t}"), "hub", 1);
+    }
+    db.commit(tx).unwrap();
+    thread::scope(|s| {
+        for t in 0..THREADS {
+            let db = &db;
+            s.spawn(move || {
+                let l = format!("left{t}");
+                let r = format!("right{t}");
+                for i in 0..100 {
+                    let mut tx = Tx::new();
+                    let (a, b) = if i % 2 == 0 { (&l, &r) } else { (&r, &l) };
+                    tx.set(a, "hub", 1).remove(b, "hub");
+                    db.commit(tx).unwrap();
+                }
+            });
+        }
+        for i in 0..100 {
+            if i % 25 == 0 {
+                db.seal().unwrap();
+            }
+            let diffs = db.diagonal("hub").unwrap();
+            assert_eq!(diffs.len(), THREADS);
+            for d in diffs {
+                assert_eq!(d.values.forward, Some(1.into()));
+                assert_eq!(d.values.reverse, None);
+            }
+        }
+    });
+    thread::scope(|s| {
+        for t in 0..THREADS {
+            let db = &db;
+            s.spawn(move || {
+                for i in 0..50 {
+                    let mut tx = Tx::new();
+                    tx.set("hub", &format!("peer{t}-{i}"), i);
+                    db.commit(tx).unwrap();
+                }
+            });
+        }
+    });
+    drop(db);
+    let db = Store::open_paired(&dir.0, o).unwrap();
+    assert_eq!(
+        db.get("hub", "hub").unwrap(),
+        Some(Value::Int((THREADS * 51) as i64))
+    );
+    assert_eq!(db.diagonal("hub").unwrap().len(), THREADS * 51);
 }

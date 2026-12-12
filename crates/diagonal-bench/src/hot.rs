@@ -1,17 +1,5 @@
-//! Phase 1d: hot entities. Many writers on a few popular entities, on
-//! DiagonalDB under three placements and (with `--features postgres`) on
-//! PostgreSQL with the field in a JSONB document or in a row of its own.
-//!
-//! ```text
-//! cargo run --release -p diagonal-bench -- hot                                   # DiagonalDB only
-//! cargo run --release -p diagonal-bench --features postgres -- postgres-hot     # and PostgreSQL
-//! ```
-//!
-//! Every writer runs for a fixed time and commits one field write per
-//! transaction: `profile.live.<field>` of a customer. The customers are the
-//! Phase 1c data set; the hot ones are `customer/0` .. `customer/15`.
+//! Single-cell writes to a few hot rows with concurrent readers.
 
-use std::path::PathBuf;
 use std::sync::Barrier;
 use std::time::{Duration, Instant};
 
@@ -151,13 +139,12 @@ fn paths(fields: Fields, writer: usize) -> Vec<String> {
     fields
         .names(writer)
         .into_iter()
-        .map(|f| format!("profile.live.{f}"))
+        .map(|f| format!("live_{f}"))
         .collect()
 }
 
 fn diagonal(data: &[Customer], placement: Placement, plan: &Plan) -> Vec<f64> {
-    let dir: PathBuf = std::env::temp_dir().join("diagonaldb-hot");
-    let _ = std::fs::remove_dir_all(&dir);
+    let dir = engine::BenchDir::new();
     let opts = Options {
         lanes: 16,
         placement,
@@ -166,7 +153,7 @@ fn diagonal(data: &[Customer], placement: Placement, plan: &Plan) -> Vec<f64> {
         max_tiles: 8,
         durability: Durability::Buffer,
     };
-    let db = Store::open(&dir, opts).expect("open");
+    let db = Store::open(&dir.0, opts).expect("open");
     engine::load(&db, data);
     db.seal().expect("seal");
     db.compact().expect("compact");
@@ -199,8 +186,8 @@ fn diagonal(data: &[Customer], placement: Placement, plan: &Plan) -> Vec<f64> {
             let stop = Instant::now() + Duration::from_secs_f64(plan.secs);
             let mut n = 0u64;
             while Instant::now() < stop {
-                let json = db.row_json("customer/0").expect("hot customer");
-                assert!(!json.is_empty());
+                let row = db.row("customer/0").expect("hot customer");
+                assert!(!row.fields.is_empty());
                 n += 1;
             }
             n
@@ -209,68 +196,26 @@ fn diagonal(data: &[Customer], placement: Placement, plan: &Plan) -> Vec<f64> {
     out.push(done[..writers].iter().sum::<u64>() as f64 / plan.secs);
     out.push(done[writers..].iter().sum::<u64>() as f64 / plan.secs);
     drop(db);
-    let _ = std::fs::remove_dir_all(&dir);
     out
 }
 
 /// A system's name and its numbers, in the order of [`Plan::labels`].
 pub(crate) type Column = (String, Vec<f64>);
 
-/// Adds the PostgreSQL columns; returns the server version.
-#[cfg(feature = "postgres")]
-fn postgres(conn: &str, data: &[Customer], plan: &Plan, columns: &mut Vec<Column>) -> String {
-    match crate::pghot::measure(conn, data, plan) {
-        Ok((version, cols)) => {
-            columns.extend(cols);
-            version
-        }
-        Err(e) => {
-            let detail = e
-                .as_db_error()
-                .map_or(String::new(), |d| format!(": {}", d.message()));
-            eprintln!("postgres: {e}{detail}");
-            std::process::exit(1);
-        }
-    }
-}
-
-#[cfg(not(feature = "postgres"))]
-fn postgres(conn: &str, _: &[Customer], _: &Plan, _: &mut Vec<Column>) -> String {
-    eprintln!("the postgres-hot mode needs --features postgres (server: {conn})");
-    String::new()
-}
-
-pub fn run(scale: usize, pg: Option<&str>) {
+pub fn run(scale: usize) {
     let customers = 100_000 / scale;
     let plan = Plan::new(customers, scale > 1);
-    let data = engine::generate(customers, 5_000);
+    let data = engine::generate(customers);
     let mut columns: Vec<Column> = Vec::new();
-    for placement in [Placement::ByRow, Placement::Shapes(1), Placement::Diagonal] {
+    for placement in [Placement::ByRow, Placement::Banded(4), Placement::Diagonal] {
         columns.push((
             format!("DiagonalDB, {placement}"),
             diagonal(&data, placement, &plan),
         ));
     }
-    let version = match pg {
-        Some(conn) => postgres(conn, &data, &plan, &mut columns),
-        None => String::new(),
-    };
     let cpus = std::thread::available_parallelism().map_or(1, |n| n.get());
     println!("## Hot entities: committed writes per second\n");
-    println!(
-        "{customers} customers (the Phase 1c data). One transaction per write of \
-         `profile.live.<field>`; each run lasts {:.1} s. DiagonalDB: 16 lanes, embedded, \
-         log buffered (`Durability::Buffer`). {}{cpus} CPUs.\n",
-        plan.secs,
-        if version.is_empty() {
-            String::new()
-        } else {
-            format!(
-                "PostgreSQL {version}: the same writes in a server-side procedure that \
-                 commits after each one, `synchronous_commit` and `fsync` off. "
-            )
-        }
-    );
+    println!("{customers} customers, one scalar per transaction, {:.1} s per run. 16 lanes, buffered WAL, {cpus} CPUs.\n",plan.secs);
     let names: Vec<&str> = columns.iter().map(|(n, _)| n.as_str()).collect();
     println!("| workload | {} |", names.join(" | "));
     println!("|---|{}", "---|".repeat(names.len()));

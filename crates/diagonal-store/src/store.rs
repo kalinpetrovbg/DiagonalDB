@@ -1,4 +1,4 @@
-//! The store: the Entity Matrix of one machine, split into diagonal lanes.
+//! The store: a sparse matrix on one machine, split into diagonal lanes.
 //!
 //! ```text
 //! commit(tx) ──► WAL (one record) ──► versions in the memtables of the lanes
@@ -24,20 +24,16 @@
 //! newest timestamp below which all commits have finished, and sees the
 //! newest version of each cell at or before it:
 //!
-//! - **Reads are consistent snapshots**: `row`, `get`, `document` and
-//!   `out_edges`, and also the scans `column`, `aggregate`, `nearest`,
-//!   `in_edges` and `shape`, see a transaction completely or not at all,
-//!   on every lane.
-//! - **Readers do not hold writers up**: a read holds a lane only while it
+//! - Each point, row, column, mirror or diagonal read observes one snapshot
+//!   across all lanes, including changes to the disagreement index.
+//! - **Snapshot reads**: a read holds a lane only while it
 //!   copies that lane's recent cells (a row, or a column's memtable part);
 //!   it scans the tiles, which never change, without holding anything.
 //! - When `commit` returns, every later read sees the transaction.
 //!
-//! **Writers.** Every lane has its own lock, so a transaction locks only
-//! the lanes its cells live on: writers to different lanes, including
-//! writers to different fields of the same entity under a placement that
-//! spreads the entity, do not wait for each other. Writes to the same cell
-//! get timestamps in the order they are logged.
+//! **Writers.** A paired commit locks both directions and both endpoint
+//! counters. Disjoint lane sets can proceed independently. Writes to the
+//! same cell get timestamps in the order they are logged.
 //!
 //! **Seals.** A seal holds commits off only for its cut: it freezes every
 //! memtable and sends the log to a new file. It then builds the tiles from
@@ -60,14 +56,10 @@ use std::sync::{
 };
 use std::time::Duration;
 
-use crate::catalog::{Catalog, ColumnId, Key, RowId, Shape};
+use crate::catalog::{Catalog, ColumnId, RowId, INDEX};
 use crate::codec::{check_crc, corrupt, put_str, put_varint, seal_crc, Reader};
 use crate::error::{Error, Result};
 use crate::executor::Executors;
-use crate::json::{
-    flatten, is_within, parse_path, path_to_string, unflatten, write_str, write_tree, write_value,
-    Json, Seg,
-};
 use crate::lane::{merge_tiles, ColumnView, Lane, Ts};
 use crate::snapshot::{Clock, Readers, Snapshot};
 use crate::tile::Tile;
@@ -84,38 +76,34 @@ pub enum Placement {
     Banded(usize),
     /// `row mod lanes`: a row lives on one lane, as in a sharded store.
     ByRow,
-    /// The model rotation: entity `r` keeps shape `s` (table, JSON, graph,
-    /// vector, history) on lanes `r + s·w .. r + s·w + w − 1` (mod lanes),
-    /// the key choosing among the `w`. A row spans `5·w` adjacent lanes and
-    /// every lane holds every shape.
-    Shapes(usize),
+    /// Symmetric hash of the unordered pair, for comparison with the diagonal.
+    PairHash,
 }
 
 impl Placement {
-    pub fn lane(self, lanes: usize, row: RowId, col: ColumnId, shape: Shape) -> usize {
+    pub fn lane(self, lanes: usize, row: RowId, col: ColumnId) -> usize {
         let (r, c) = (row as usize, col as usize);
         match self {
             Placement::Diagonal => (r + c) % lanes,
             Placement::Banded(k) => (r + (c % k) * (lanes / k)) % lanes,
             Placement::ByRow => r % lanes,
-            Placement::Shapes(w) => (r + shape.index() * w + c % w) % lanes,
+            Placement::PairHash => {
+                let key = (u64::from(row.min(col)) << 32) | u64::from(row.max(col));
+                let mut z = key.wrapping_add(0x9E37_79B9_7F4A_7C15);
+                z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+                z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+                ((z ^ (z >> 31)) % lanes as u64) as usize
+            }
         }
     }
 
-    /// The lanes that may hold cells of `row`.
+    /// The lanes that may hold cells of this row.
     pub fn row_lanes(self, lanes: usize, row: RowId) -> Vec<usize> {
         let r = row as usize;
         match self {
-            Placement::Diagonal => (0..lanes).collect(),
+            Placement::Diagonal | Placement::PairHash => (0..lanes).collect(),
             Placement::Banded(k) => (0..k).map(|j| (r + j * (lanes / k)) % lanes).collect(),
             Placement::ByRow => vec![r % lanes],
-            Placement::Shapes(w) => {
-                let mut v: Vec<usize> =
-                    (0..Shape::ALL.len() * w).map(|j| (r + j) % lanes).collect();
-                v.sort_unstable();
-                v.dedup();
-                v
-            }
         }
     }
 
@@ -123,14 +111,11 @@ impl Placement {
         if lanes == 0 || lanes > 4096 {
             return Err(Error::Options("lanes must be between 1 and 4096".into()));
         }
-        if self == Placement::Shapes(0) {
-            return Err(Error::Options("shape width must be at least 1".into()));
-        }
         if let Placement::Banded(k) = self {
             if k == 0 || !lanes.is_multiple_of(k) {
-                return Err(Error::Options(format!(
-                    "band width {k} must divide the lane count {lanes}"
-                )));
+                return Err(Error::Options(
+                    "band width must divide the lane count".into(),
+                ));
             }
         }
         Ok(())
@@ -144,10 +129,7 @@ impl Placement {
                 buf.push(2);
                 put_varint(buf, k as u64);
             }
-            Placement::Shapes(w) => {
-                buf.push(3);
-                put_varint(buf, w as u64);
-            }
+            Placement::PairHash => buf.push(4),
         }
     }
 
@@ -156,7 +138,7 @@ impl Placement {
             0 => Ok(Placement::Diagonal),
             1 => Ok(Placement::ByRow),
             2 => Ok(Placement::Banded(r.usize()?)),
-            3 => Ok(Placement::Shapes(r.usize()?)),
+            4 => Ok(Placement::PairHash),
             _ => Err(corrupt("unknown placement")),
         }
     }
@@ -168,7 +150,7 @@ impl fmt::Display for Placement {
             Placement::Diagonal => f.write_str("diagonal"),
             Placement::Banded(k) => write!(f, "banded k={k}"),
             Placement::ByRow => f.write_str("by row"),
-            Placement::Shapes(w) => write!(f, "shapes w={w}"),
+            Placement::PairHash => f.write_str("pair hash"),
         }
     }
 }
@@ -205,43 +187,10 @@ impl Default for Options {
     }
 }
 
-enum Op {
-    Set {
-        entity: String,
-        path: String,
-        value: Value,
-    },
-    Doc {
-        entity: String,
-        path: String,
-        doc: Json,
-    },
-    Remove {
-        entity: String,
-        path: String,
-    },
-    Link {
-        source: String,
-        label: String,
-        target: String,
-        value: Value,
-    },
-    Unlink {
-        source: String,
-        label: String,
-        target: String,
-    },
-    Vector {
-        entity: String,
-        name: String,
-        values: Vec<f32>,
-    },
-    Record {
-        entity: String,
-        name: String,
-        bucket: i64,
-        value: Value,
-    },
+struct Op {
+    row: String,
+    col: String,
+    value: Option<Value>,
 }
 
 /// A group of writes that commit together, atomically.
@@ -251,95 +200,25 @@ pub struct Tx {
 }
 
 impl Tx {
-    pub fn new() -> Tx {
-        Tx::default()
+    pub fn new() -> Self {
+        Self::default()
     }
 
-    /// Sets the field at `path` (`plan`, `address.city`, `tags[0]`),
-    /// replacing whatever was at that path or inside it.
-    pub fn set(&mut self, entity: &str, path: &str, value: impl Into<Value>) -> &mut Self {
-        self.ops.push(Op::Set {
-            entity: entity.into(),
-            path: path.into(),
-            value: value.into(),
+    /// Writes a single cell. Names are literal, including dots and brackets.
+    pub fn set(&mut self, row: &str, col: &str, value: impl Into<Value>) -> &mut Self {
+        self.ops.push(Op {
+            row: row.into(),
+            col: col.into(),
+            value: Some(value.into()),
         });
         self
     }
 
-    /// Stores a JSON document at `path`, replacing whatever was there.
-    pub fn set_doc(&mut self, entity: &str, path: &str, doc: Json) -> &mut Self {
-        self.ops.push(Op::Doc {
-            entity: entity.into(),
-            path: path.into(),
-            doc,
-        });
-        self
-    }
-
-    /// Removes the field at `path` and everything inside it.
-    pub fn remove(&mut self, entity: &str, path: &str) -> &mut Self {
-        self.ops.push(Op::Remove {
-            entity: entity.into(),
-            path: path.into(),
-        });
-        self
-    }
-
-    /// Adds the edge `source -label-> target`.
-    pub fn link(&mut self, source: &str, label: &str, target: &str) -> &mut Self {
-        self.link_with(source, label, target, Value::Null)
-    }
-
-    /// Adds an edge that carries a value (a weight, a timestamp, ...).
-    pub fn link_with(
-        &mut self,
-        source: &str,
-        label: &str,
-        target: &str,
-        value: impl Into<Value>,
-    ) -> &mut Self {
-        self.ops.push(Op::Link {
-            source: source.into(),
-            label: label.into(),
-            target: target.into(),
-            value: value.into(),
-        });
-        self
-    }
-
-    pub fn unlink(&mut self, source: &str, label: &str, target: &str) -> &mut Self {
-        self.ops.push(Op::Unlink {
-            source: source.into(),
-            label: label.into(),
-            target: target.into(),
-        });
-        self
-    }
-
-    /// Stores an embedding under `name`, replacing the previous one.
-    pub fn set_vector(&mut self, entity: &str, name: &str, values: Vec<f32>) -> &mut Self {
-        self.ops.push(Op::Vector {
-            entity: entity.into(),
-            name: name.into(),
-            values,
-        });
-        self
-    }
-
-    /// Records the value of the series `name` at time `bucket` (a day
-    /// number, an hour number, ...).
-    pub fn record(
-        &mut self,
-        entity: &str,
-        name: &str,
-        bucket: i64,
-        value: impl Into<Value>,
-    ) -> &mut Self {
-        self.ops.push(Op::Record {
-            entity: entity.into(),
-            name: name.into(),
-            bucket,
-            value: value.into(),
+    pub fn remove(&mut self, row: &str, col: &str) -> &mut Self {
+        self.ops.push(Op {
+            row: row.into(),
+            col: col.into(),
+            value: None,
         });
         self
     }
@@ -353,54 +232,24 @@ impl Tx {
     }
 }
 
-/// Everything about one entity (or one shape of it): table fields and
-/// documents as one JSON object, outgoing edges by label, embeddings by
-/// name, and series by name and time bucket.
+/// All the cells in a row at one snapshot.
 #[derive(Clone, Debug, PartialEq)]
 pub struct EntityView {
     pub name: String,
-    pub fields: Json,
-    pub edges: BTreeMap<String, Vec<String>>,
-    pub vectors: BTreeMap<String, Vec<f32>>,
-    pub history: BTreeMap<String, BTreeMap<i64, Value>>,
+    pub fields: BTreeMap<String, Value>,
 }
 
-impl EntityView {
-    pub fn to_json(&self) -> Json {
-        let edges = self
-            .edges
-            .iter()
-            .map(|(label, targets)| {
-                (
-                    label.clone(),
-                    Json::Array(targets.iter().map(|t| Json::Str(t.clone())).collect()),
-                )
-            })
-            .collect();
-        let vectors = self
-            .vectors
-            .iter()
-            .map(|(name, v)| (name.clone(), Json::from(Value::Vector(v.clone()))))
-            .collect();
-        let history = self
-            .history
-            .iter()
-            .map(|(name, points)| {
-                let points = points
-                    .iter()
-                    .map(|(bucket, v)| (bucket.to_string(), Json::from(v.clone())))
-                    .collect();
-                (name.clone(), Json::Object(points))
-            })
-            .collect();
-        Json::Object(BTreeMap::from([
-            ("id".to_string(), Json::Str(self.name.clone())),
-            ("fields".to_string(), self.fields.clone()),
-            ("edges".to_string(), Json::Object(edges)),
-            ("vectors".to_string(), Json::Object(vectors)),
-            ("history".to_string(), Json::Object(history)),
-        ]))
-    }
+/// The two independent statements about a pair. None means no statement.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Mirror {
+    pub forward: Option<Value>,
+    pub reverse: Option<Value>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Difference {
+    pub peer: String,
+    pub values: Mirror,
 }
 
 /// Count, sum, minimum and maximum of the numbers in a column.
@@ -460,7 +309,8 @@ pub struct Stats {
 }
 
 impl Stats {
-    /// Cells stored, counting cells not yet merged by compaction once per copy.
+    /// Physical cells including index entries, tombstones and copies in
+    /// different tiles that compaction has yet to merge.
     pub fn cells(&self) -> usize {
         self.lanes
             .iter()
@@ -485,6 +335,7 @@ impl Stats {
 }
 
 struct Manifest {
+    paired: bool,
     lanes: usize,
     placement: Placement,
     catalog_seq: u64,
@@ -494,7 +345,8 @@ struct Manifest {
 
 impl Manifest {
     fn encode(&self) -> Vec<u8> {
-        let mut buf = b"DGM1".to_vec();
+        let mut buf = b"DGM2".to_vec();
+        buf.push(u8::from(self.paired));
         put_varint(&mut buf, self.lanes as u64);
         self.placement.encode(&mut buf);
         put_varint(&mut buf, self.catalog_seq);
@@ -510,9 +362,18 @@ impl Manifest {
 
     fn decode(data: &[u8]) -> Result<Manifest> {
         let mut r = Reader::new(check_crc(data)?);
-        if r.bytes(4)? != b"DGM1" {
+        let magic = r.bytes(4)?;
+        if magic == b"DGM1" {
+            return Err(Error::Options("older database format (DGM1); open with the previous release or use a new directory".into()));
+        }
+        if magic != b"DGM2" {
             return Err(corrupt("not a manifest"));
         }
+        let paired = match r.u8()? {
+            0 => false,
+            1 => true,
+            _ => return Err(corrupt("invalid axis mode")),
+        };
         let lanes = r.usize()?;
         let placement = Placement::decode(&mut r)?;
         placement
@@ -529,6 +390,7 @@ impl Manifest {
             return Err(corrupt("trailing bytes in manifest"));
         }
         Ok(Manifest {
+            paired,
             lanes,
             placement,
             catalog_seq,
@@ -588,11 +450,54 @@ fn write_synced(path: &Path, data: &[u8]) -> Result<()> {
 #[derive(Default)]
 struct Batch {
     rows: Vec<(RowId, String)>,
-    keys: Vec<(ColumnId, Key)>,
+    keys: Vec<(ColumnId, String)>,
     cells: BTreeMap<(RowId, ColumnId), Option<Value>>,
 }
 
 impl Batch {
+    /// Compare each unordered pair once. Only a change in agreement needs
+    /// new index entries. Add net deltas to each endpoint just once, using
+    /// the same WAL record and commit timestamp as the base cells.
+    fn reconcile<'a>(
+        &mut self,
+        current: impl Fn(RowId, ColumnId) -> Option<&'a Value>,
+    ) -> Result<()> {
+        // Every newly interned name has a visible zero, even if its first
+        // statement was removed in the same transaction.
+        let mut delta: BTreeMap<RowId, i64> = self.rows.iter().map(|(id, _)| (*id, 0)).collect();
+        let mut index = Vec::new();
+        for (&(a, b), value) in &self.cells {
+            let other = self.cells.get(&(b, a));
+            if a > b && other.is_some() {
+                continue;
+            }
+            let old_a = current(a, b);
+            let old_b = current(b, a);
+            let was = old_a != old_b;
+            let now = value.as_ref() != other.map_or(old_b, Option::as_ref);
+            if was == now {
+                continue;
+            }
+            let change = if now { 1 } else { -1 };
+            for (owner, peer) in [(a, b), (b, a)] {
+                *delta.entry(owner).or_default() += change;
+                index.push(((peer, INDEX | owner), now.then_some(Value::Bool(true))));
+            }
+        }
+        for (id, change) in delta {
+            let count = match current(id, id) {
+                Some(Value::Int(_)) if change == 0 => continue,
+                Some(Value::Int(n)) => n.checked_add(change).filter(|n| *n >= 0),
+                None if change >= 0 => Some(change),
+                _ => None,
+            }
+            .ok_or_else(|| corrupt("invalid disagreement count"))?;
+            self.cells.insert((id, id), Some(Value::Int(count)));
+        }
+        self.cells.extend(index);
+        Ok(())
+    }
+
     fn encode(&self) -> Vec<u8> {
         let mut buf = Vec::new();
         put_varint(&mut buf, self.rows.len() as u64);
@@ -603,7 +508,7 @@ impl Batch {
         put_varint(&mut buf, self.keys.len() as u64);
         for (id, key) in &self.keys {
             put_varint(&mut buf, u64::from(*id));
-            key.encode(&mut buf);
+            put_str(&mut buf, key);
         }
         put_varint(&mut buf, self.cells.len() as u64);
         for (&(row, col), cell) in &self.cells {
@@ -645,140 +550,53 @@ impl Cat<'_> {
     /// The row of `name`, added to an exclusive catalog if it is new.
     /// `None`: the name is new and the catalog is shared.
     fn row(&mut self, name: &str, b: &mut Batch) -> Option<RowId> {
-        if let Some(id) = self.get().row(name) {
+        if let Some(id) = self.get().rows.id(name) {
             return Some(id);
         }
         match self {
             Cat::Shared(_) => None,
             Cat::Exclusive(c) => {
-                let id = c.add_row(name);
+                let id = c.rows.add(name);
                 b.rows.push((id, name.to_string()));
                 Some(id)
             }
         }
     }
 
-    fn key(&mut self, key: Key, b: &mut Batch) -> Option<ColumnId> {
-        if let Some(id) = self.get().col(&key) {
+    fn col(&mut self, name: &str, b: &mut Batch) -> Option<ColumnId> {
+        if self.get().columns.is_none() {
+            return self.row(name, b);
+        }
+        if let Some(id) = self.get().cols().id(name) {
             return Some(id);
         }
         match self {
             Cat::Shared(_) => None,
-            Cat::Exclusive(c) => {
-                let id = c.add_key(key.clone());
-                b.keys.push((id, key));
+            Cat::Exclusive(cat) => {
+                let id = cat.columns.as_mut()?.add(name);
+                b.keys.push((id, name.to_owned()));
                 Some(id)
             }
         }
     }
 }
 
-/// Deletes, within the batch, the fields of `row` at `segs`, inside it,
-/// and at its ancestors (a scalar cannot also have children). Every such
-/// column the catalog knows gets a deletion; deletions of cells the row
-/// does not have are dropped once the lanes are locked.
-fn clear(cat: &Catalog, row: RowId, segs: &[Seg], b: &mut Batch) {
-    let root = path_to_string(segs);
-    for col in cat.fields_within(&root) {
-        b.cells.insert((row, col), None);
-    }
-    for i in 1..segs.len() {
-        if let Some(col) = cat.field(&path_to_string(&segs[..i])) {
-            b.cells.insert((row, col), None);
-        }
-    }
-}
-
-/// Resolves a transaction to cells. `None` when it needs a name that a
-/// shared catalog does not have: plan again with the catalog held alone.
+/// Collapse repeated writes to the final value before comparing both sides.
 fn plan(mut cat: Cat<'_>, ops: &[Op]) -> Option<Batch> {
     let mut b = Batch::default();
     for op in ops {
-        match op {
-            Op::Set {
-                entity,
-                path,
-                value,
-            } => {
-                let segs = parse_path(path).expect("paths are checked before planning");
-                let row = cat.row(entity, &mut b)?;
-                clear(cat.get(), row, &segs, &mut b);
-                let col = cat.key(Key::Field(path_to_string(&segs)), &mut b)?;
-                b.cells.insert((row, col), Some(value.clone()));
-            }
-            Op::Doc { entity, path, doc } => {
-                let segs = parse_path(path).expect("paths are checked before planning");
-                let row = cat.row(entity, &mut b)?;
-                clear(cat.get(), row, &segs, &mut b);
-                let mut leaves = Vec::new();
-                flatten(&path_to_string(&segs), doc, &mut leaves);
-                for (p, v) in leaves {
-                    let col = cat.key(Key::Field(p), &mut b)?;
-                    b.cells.insert((row, col), Some(v));
-                }
-            }
-            Op::Remove { entity, path } => {
-                let segs = parse_path(path).expect("paths are checked before planning");
-                if let Some(row) = cat.get().row(entity) {
-                    clear(cat.get(), row, &segs, &mut b);
-                }
-            }
-            Op::Link {
-                source,
-                label,
-                target,
-                value,
-            } => {
-                let s = cat.row(source, &mut b)?;
-                let t = cat.row(target, &mut b)?;
-                let key = Key::Edge {
-                    label: label.clone(),
-                    target: t,
-                };
-                let col = cat.key(key, &mut b)?;
-                b.cells.insert((s, col), Some(value.clone()));
-            }
-            Op::Unlink {
-                source,
-                label,
-                target,
-            } => {
-                let c = cat.get();
-                if let (Some(s), Some(t)) = (c.row(source), c.row(target)) {
-                    let key = Key::Edge {
-                        label: label.clone(),
-                        target: t,
-                    };
-                    if let Some(col) = c.col(&key) {
-                        b.cells.insert((s, col), None);
-                    }
-                }
-            }
-            Op::Vector {
-                entity,
-                name,
-                values,
-            } => {
-                let row = cat.row(entity, &mut b)?;
-                let col = cat.key(Key::Vector(name.clone()), &mut b)?;
-                b.cells
-                    .insert((row, col), Some(Value::Vector(values.clone())));
-            }
-            Op::Record {
-                entity,
-                name,
-                bucket,
-                value,
-            } => {
-                let row = cat.row(entity, &mut b)?;
-                let key = Key::Series {
-                    name: name.clone(),
-                    bucket: *bucket,
-                };
-                let col = cat.key(key, &mut b)?;
-                b.cells.insert((row, col), Some(value.clone()));
-            }
-        }
+        let (row, col) = if op.value.is_some() {
+            (cat.row(&op.row, &mut b)?, cat.col(&op.col, &mut b)?)
+        } else {
+            let Some(row) = cat.get().rows.id(&op.row) else {
+                continue;
+            };
+            let Some(col) = cat.get().cols().id(&op.col) else {
+                continue;
+            };
+            (row, col)
+        };
+        b.cells.insert((row, col), op.value.clone());
     }
     Some(b)
 }
@@ -795,21 +613,28 @@ fn replay(
     for _ in 0..r.usize()? {
         let id = r.u32()?;
         let name = r.str()?;
-        catalog.restore_row(id, &name)?;
+        catalog.rows.restore(id, &name)?;
     }
     for _ in 0..r.usize()? {
         let id = r.u32()?;
-        let key = Key::decode(&mut r)?;
-        catalog.restore_key(id, key)?;
+        let key = r.str()?;
+        catalog
+            .columns
+            .as_mut()
+            .ok_or_else(|| corrupt("unexpected second axis"))?
+            .restore(id, &key)?;
     }
     for _ in 0..r.usize()? {
         let row = r.u32()?;
         let col = r.u32()?;
         let cell = decode_cell(&mut r)?;
-        if row as usize >= catalog.rows_len() || col as usize >= catalog.keys_len() {
+        if row as usize >= catalog.rows.len()
+            || (col & !INDEX) as usize >= catalog.cols().len()
+            || (col & INDEX != 0 && catalog.columns.is_some())
+        {
             return Err(corrupt("log refers to an unknown entity or key"));
         }
-        let lane = placement.lane(lanes.len(), row, col, catalog.shape(col));
+        let lane = placement.lane(lanes.len(), row, col & !INDEX);
         lanes[lane].put(row, col, 0, cell, 0);
     }
     if !r.is_empty() {
@@ -818,132 +643,12 @@ fn replay(
     Ok(())
 }
 
-/// Builds the view of one entity from its cells.
-fn assemble(cat: &Catalog, row: RowId, cells: Vec<(ColumnId, Value)>) -> EntityView {
-    let mut leaves: Vec<(&str, Value)> = Vec::new();
-    let mut edges: BTreeMap<String, Vec<String>> = BTreeMap::new();
-    let mut vectors = BTreeMap::new();
-    let mut history: BTreeMap<String, BTreeMap<i64, Value>> = BTreeMap::new();
-    for (c, v) in cells {
-        match cat.key(c) {
-            Key::Field(p) => leaves.push((p, v)),
-            Key::Edge { label, target } => edges
-                .entry(label.clone())
-                .or_default()
-                .push(cat.name(*target).to_string()),
-            Key::Vector(name) => {
-                if let Value::Vector(x) = v {
-                    vectors.insert(name.clone(), x);
-                }
-            }
-            Key::Series { name, bucket } => {
-                history.entry(name.clone()).or_default().insert(*bucket, v);
-            }
-        }
-    }
-    leaves.sort_by(|a, b| a.0.cmp(b.0));
-    let fields = if leaves.is_empty() {
-        Json::Object(BTreeMap::new())
-    } else {
-        unflatten(
-            leaves
-                .into_iter()
-                .map(|(p, v)| (parse_path(p).expect("stored paths are valid"), v)),
-        )
-    };
-    for targets in edges.values_mut() {
-        targets.sort();
-    }
-    EntityView {
-        name: cat.name(row).to_string(),
-        fields,
-        edges,
-        vectors,
-        history,
-    }
-}
-
-/// Writes `{"key":…,…}` from sorted pairs, each value by `value`.
-fn write_object<K: AsRef<str>, V>(
-    out: &mut String,
-    pairs: impl IntoIterator<Item = (K, V)>,
-    mut value: impl FnMut(&mut String, V),
-) {
-    out.push('{');
-    for (i, (k, v)) in pairs.into_iter().enumerate() {
-        if i > 0 {
-            out.push(',');
-        }
-        write_str(out, k.as_ref());
-        out.push(':');
-        value(out, v);
-    }
-    out.push('}');
-}
-
-/// Writes the JSON of [`EntityView::to_json`] straight from the cells,
-/// without building the view or a JSON tree.
-fn write_entity(cat: &Catalog, row: RowId, cells: &[(ColumnId, Value)], out: &mut String) {
-    let mut leaves: Vec<(&[Seg], &Value)> = Vec::new();
-    let mut edges: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
-    let mut vectors: BTreeMap<&str, &Value> = BTreeMap::new();
-    let mut history: BTreeMap<&str, Vec<(String, &Value)>> = BTreeMap::new();
-    for (c, v) in cells {
-        match cat.key(*c) {
-            Key::Field(_) => leaves.push((cat.segs(*c), v)),
-            Key::Edge { label, target } => edges.entry(label).or_default().push(cat.name(*target)),
-            Key::Vector(name) => {
-                if matches!(v, Value::Vector(_)) {
-                    vectors.insert(name, v);
-                }
-            }
-            Key::Series { name, bucket } => {
-                history
-                    .entry(name)
-                    .or_default()
-                    .push((bucket.to_string(), v));
-            }
-        }
-    }
-    out.push_str("{\"edges\":");
-    write_object(out, edges, |out, mut targets| {
-        targets.sort_unstable();
-        out.push('[');
-        for (i, t) in targets.into_iter().enumerate() {
-            if i > 0 {
-                out.push(',');
-            }
-            write_str(out, t);
-        }
-        out.push(']');
-    });
-    out.push_str(",\"fields\":");
-    write_tree(out, &mut leaves);
-    out.push_str(",\"history\":");
-    write_object(out, history, |out, mut points| {
-        // Buckets are object keys, so they sort as text.
-        points.sort_unstable_by(|a, b| a.0.cmp(&b.0));
-        write_object(out, points, write_value);
-    });
-    out.push_str(",\"id\":");
-    write_str(out, cat.name(row));
-    out.push_str(",\"vectors\":");
-    write_object(out, vectors, write_value);
-    out.push('}');
-}
-
-/// The best `k` of `(score, row)`, highest score first.
-fn best(mut v: Vec<(f32, RowId)>, k: usize) -> Vec<(f32, RowId)> {
-    v.sort_unstable_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
-    v.truncate(k);
-    v
-}
-
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 pub struct Store {
+    paired: bool,
     dir: Arc<PathBuf>,
     opts: Options,
     lanes_n: usize,
@@ -967,16 +672,35 @@ pub struct Store {
 }
 
 impl Store {
-    /// Opens the store in `dir`, creating it if needed, and recovers every
-    /// committed transaction.
+    /// Open a matrix with independent row and column names.
     pub fn open(dir: impl AsRef<Path>, opts: Options) -> Result<Store> {
-        let dir = dir.as_ref().to_path_buf();
+        Self::open_matrix(dir.as_ref(), opts, false)
+    }
+
+    /// Open a matrix with one common axis. The main diagonal is read-only
+    /// and holds the number of differing or one-sided pairs per name.
+    pub fn open_paired(dir: impl AsRef<Path>, opts: Options) -> Result<Store> {
+        Self::open_matrix(dir.as_ref(), opts, true)
+    }
+
+    pub fn is_paired(&self) -> bool {
+        self.paired
+    }
+
+    fn open_matrix(dir: &Path, opts: Options, paired: bool) -> Result<Store> {
+        let dir = dir.to_path_buf();
         fs::create_dir_all(&dir)?;
         let manifest = match Manifest::read(&dir)? {
-            Some(m) => m,
+            Some(m) if m.paired == paired => m,
+            Some(_) => {
+                return Err(Error::Options(
+                    "cannot change the axes of an existing matrix".into(),
+                ))
+            }
             None => {
                 opts.placement.validate(opts.lanes)?;
                 let m = Manifest {
+                    paired,
                     lanes: opts.lanes,
                     placement: opts.placement,
                     catalog_seq: 0,
@@ -988,10 +712,10 @@ impl Store {
             }
         };
         let mut catalog = if manifest.catalog_seq == 0 {
-            Catalog::default()
+            Catalog::new(paired)
         } else {
             let data = fs::read(dir.join(catalog_file(manifest.catalog_seq)))?;
-            Catalog::decode(check_crc(&data)?)?
+            Catalog::decode(check_crc(&data)?, paired)?
         };
         let mut lanes = Vec::with_capacity(manifest.lanes);
         for (i, seqs) in manifest.tiles.iter().enumerate() {
@@ -1031,6 +755,7 @@ impl Store {
         let lanes: Arc<[RwLock<Lane>]> = lanes.into_iter().map(RwLock::new).collect();
         let exec = Executors::start(&lanes)?;
         Ok(Store {
+            paired,
             dir: Arc::new(dir),
             opts,
             lanes_n: manifest.lanes,
@@ -1062,8 +787,8 @@ impl Store {
         self.dir.as_path()
     }
 
-    fn lane_of(&self, cat: &Catalog, row: RowId, col: ColumnId) -> usize {
-        self.placement.lane(self.lanes_n, row, col, cat.shape(col))
+    fn lane_of(&self, row: RowId, col: ColumnId) -> usize {
+        self.placement.lane(self.lanes_n, row, col & !INDEX)
     }
 
     fn check(&self) -> Result<()> {
@@ -1090,13 +815,16 @@ impl Store {
     /// memtables or the log reach their limits.
     pub fn commit(&self, tx: Tx) -> Result<()> {
         self.check()?;
-        // Validate first, so a bad path changes nothing.
+
+        // Reject the whole transaction before interning any names.
         for op in &tx.ops {
-            match op {
-                Op::Set { path, .. } | Op::Doc { path, .. } | Op::Remove { path, .. } => {
-                    parse_path(path)?;
-                }
-                Op::Link { .. } | Op::Unlink { .. } | Op::Vector { .. } | Op::Record { .. } => {}
+            if self.paired && op.row == op.col {
+                return Err(Error::Invalid(
+                    "the diagonal is maintained by the store".into(),
+                ));
+            }
+            if matches!(op.value, Some(Value::Float(x)) if !x.is_finite()) {
+                return Err(Error::Invalid("cell numbers must be finite".into()));
             }
         }
         let ts = {
@@ -1106,13 +834,13 @@ impl Store {
                 let cat = read(&self.catalog);
                 let planned = plan(Cat::Shared(&cat), &tx.ops);
                 match planned {
-                    Some(b) => self.apply(&cat, b)?,
+                    Some(b) => self.apply(b)?,
                     None => {
                         drop(cat);
                         let mut cat = write(&self.catalog);
                         let b = plan(Cat::Exclusive(&mut cat), &tx.ops)
                             .expect("an exclusive catalog plans every operation");
-                        self.apply(&cat, b)?
+                        self.apply(b)?
                     }
                 }
             };
@@ -1134,21 +862,33 @@ impl Store {
     /// deletions of cells that do not exist, logs the batch and adds its
     /// versions. Returns the commit timestamp and the end of the log
     /// record, or `None` if nothing was left.
-    fn apply(&self, cat: &Catalog, mut b: Batch) -> Result<Option<(Ts, u64)>> {
-        let mut ids: Vec<usize> = b
-            .cells
-            .keys()
-            .map(|&(r, c)| self.lane_of(cat, r, c))
-            .collect();
+    fn apply(&self, mut b: Batch) -> Result<Option<(Ts, u64)>> {
+        // Acquire every possible destination once, in a global order. A
+        // mirrored pair and both of its index entries share their lanes.
+        // Lock before pruning deletes so new names always have their
+        // counter lanes locked, including a set followed by a remove.
+        let mut ids = Vec::new();
+        for &(r, c) in b.cells.keys() {
+            ids.push(self.lane_of(r, c));
+            if self.paired {
+                ids.extend([self.lane_of(c, r), self.lane_of(r, r), self.lane_of(c, c)]);
+            }
+        }
         ids.sort_unstable();
         ids.dedup();
         let mut guards: Vec<RwLockWriteGuard<'_, Lane>> =
             ids.iter().map(|&i| write(&self.lanes[i])).collect();
         let slot = |lane: usize| ids.binary_search(&lane).expect("the lane is locked");
         b.cells
-            .retain(|&(r, c), v| v.is_some() || guards[slot(self.lane_of(cat, r, c))].exists(r, c));
+            .retain(|&(r, c), v| v.is_some() || guards[slot(self.lane_of(r, c))].exists(r, c));
         if b.is_empty() {
             return Ok(None);
+        }
+
+        if self.paired {
+            // Use the newest state *under the locks*, even if a concurrent
+            // earlier commit has not advanced the global snapshot yet.
+            b.reconcile(|r, c| guards[slot(self.lane_of(r, c))].get(r, c, Ts::MAX))?;
         }
         // The record's number is the commit timestamp: taken under the
         // lanes, so writes to one cell get timestamps in the order they
@@ -1162,7 +902,7 @@ impl Store {
         let horizon = self.readers.horizon(&self.clock);
         let before: usize = guards.iter().map(|g| g.mem_cells()).sum();
         for ((r, c), cell) in b.cells {
-            guards[slot(self.lane_of(cat, r, c))].put(r, c, ts, cell, horizon);
+            guards[slot(self.lane_of(r, c))].put(r, c, ts, cell, horizon);
         }
         let after: usize = guards.iter().map(|g| g.mem_cells()).sum();
         self.mem_cells.fetch_add(after - before, Ordering::Relaxed);
@@ -1262,6 +1002,7 @@ impl Store {
             &seal_crc(read(&self.catalog).encode()),
         )?;
         Manifest {
+            paired: self.paired,
             lanes: self.lanes_n,
             placement: self.placement,
             catalog_seq: seq,
@@ -1344,6 +1085,7 @@ impl Store {
             return Ok(());
         }
         Manifest {
+            paired: self.paired,
             lanes: self.lanes_n,
             placement: self.placement,
             catalog_seq: self.catalog_seq.load(Ordering::Relaxed),
@@ -1393,6 +1135,7 @@ impl Store {
                 rest.finish(row, &mut out);
             }
         }
+        out.retain(|(col, _)| *col < INDEX);
         out
     }
 
@@ -1410,49 +1153,47 @@ impl Store {
         })
     }
 
-    /// The value at one field path of one entity.
-    pub fn get(&self, entity: &str, path: &str) -> Result<Option<Value>> {
-        let path = path_to_string(&parse_path(path)?);
+    fn value_at(&self, row: RowId, col: ColumnId, snap: Ts) -> Option<Value> {
+        read(&self.lanes[self.lane_of(row, col)])
+            .get(row, col, snap)
+            .cloned()
+    }
+
+    /// The cell at a named coordinate. On a paired matrix (x, x) is
+    /// the count of peers whose values differ, including missing reports.
+    pub fn get(&self, row: &str, col: &str) -> Result<Option<Value>> {
         let cat = read(&self.catalog);
-        let (Some(row), Some(col)) = (cat.row(entity), cat.field(&path)) else {
+        let (Some(row), Some(col)) = (cat.rows.id(row), cat.cols().id(col)) else {
             return Ok(None);
         };
-        let lane = self.lane_of(&cat, row, col);
         let snap = self.snapshot();
-        let value = read(&self.lanes[lane]).get(row, col, snap.ts).cloned();
-        Ok(value)
+        Ok(self.value_at(row, col, snap.ts))
     }
 
-    /// The id the catalog gave entity `name`: placements map ids to lanes.
     pub fn row_id(&self, name: &str) -> Option<RowId> {
-        read(&self.catalog).row(name)
+        read(&self.catalog).rows.id(name)
     }
 
-    /// The id the catalog gave column `key`.
-    pub fn column_id(&self, key: &Key) -> Option<ColumnId> {
-        read(&self.catalog).col(key)
+    pub fn column_id(&self, name: &str) -> Option<ColumnId> {
+        read(&self.catalog).cols().id(name)
     }
 
-    /// Every live cell as `(row, column, shape of the column)`, read row by
-    /// row at one snapshot. Lets experiments place the same cells in other
-    /// ways.
-    pub fn cell_ids(&self) -> Vec<(RowId, ColumnId, Shape)> {
+    /// Every live public cell as (row, column), at one snapshot.
+    pub fn cell_ids(&self) -> Vec<(RowId, ColumnId)> {
         let cat = read(&self.catalog);
         let snap = self.snapshot();
         let mut out = Vec::new();
-        for row in 0..cat.rows_len() as RowId {
+        for row in 0..cat.rows.len() as RowId {
             for (col, _) in self.row_cells(row, snap.ts) {
-                out.push((row, col, cat.shape(col)));
+                out.push((row, col));
             }
         }
         out
     }
 
-    /// `row(entity)`: everything about one entity, in every shape, read from
-    /// the lanes its row spans at one snapshot.
-    pub fn row(&self, entity: &str) -> Option<EntityView> {
+    pub fn row(&self, name: &str) -> Option<EntityView> {
         let cat = read(&self.catalog);
-        let row = cat.row(entity)?;
+        let row = cat.rows.id(name)?;
         let cells = {
             let snap = self.snapshot();
             self.row_cells(row, snap.ts)
@@ -1460,141 +1201,76 @@ impl Store {
         if cells.is_empty() {
             return None;
         }
-        Some(assemble(&cat, row, cells))
+        Some(EntityView {
+            name: name.into(),
+            fields: cells
+                .into_iter()
+                .map(|(c, v)| (cat.cols().name(c).to_owned(), v))
+                .collect(),
+        })
     }
 
-    /// [`Store::row`] as JSON text (the JSON of [`EntityView::to_json`]),
-    /// written straight from the cells.
-    pub fn row_json(&self, entity: &str) -> Option<String> {
-        let cat = read(&self.catalog);
-        let row = cat.row(entity)?;
-        let cells = {
-            let snap = self.snapshot();
-            self.row_cells(row, snap.ts)
-        };
-        if cells.is_empty() {
-            return None;
-        }
-        let mut out = String::with_capacity(64 + 32 * cells.len());
-        write_entity(&cat, row, &cells, &mut out);
-        Some(out)
-    }
-
-    /// One shape across all entities: every lane's executor scans its cells
-    /// of that shape. With the shape rotation this is a diagonal of the
-    /// matrix.
-    pub fn shape(&self, shape: Shape) -> Vec<EntityView> {
-        let wanted: Arc<Vec<bool>> = {
-            let cat = read(&self.catalog);
-            Arc::new(
-                (0..cat.keys_len())
-                    .map(|c| cat.shape(c as ColumnId) == shape)
-                    .collect(),
-            )
-        };
-        let snap = self.snapshot();
-        let ts = snap.ts;
-        let parts = self.exec.run(move |_, lane| {
-            let views: Vec<(ColumnId, ColumnView)> = {
-                let lane = read(lane);
-                lane.columns()
-                    .into_iter()
-                    .filter(|&c| wanted.get(c as usize).copied().unwrap_or(false))
-                    .map(|c| (c, lane.column_view(c, ts)))
-                    .collect()
-            };
-            let mut out = Vec::new();
-            for (col, view) in &views {
-                view.for_each(|r, v| out.push((r, *col, v.clone())));
+    fn mirror_at(&self, a: RowId, b: RowId, ts: Ts) -> Mirror {
+        let lane = self.lane_of(a, b);
+        if lane == self.lane_of(b, a) {
+            // Symmetric placements only need one lock for the pair.
+            let lane = read(&self.lanes[lane]);
+            Mirror {
+                forward: lane.get(a, b, ts).cloned(),
+                reverse: lane.get(b, a, ts).cloned(),
             }
-            out
-        });
-        drop(snap);
-        let mut by_row: BTreeMap<RowId, Vec<(ColumnId, Value)>> = BTreeMap::new();
-        for (r, c, v) in parts.into_iter().flatten() {
-            by_row.entry(r).or_default().push((c, v));
+        } else {
+            Mirror {
+                forward: self.value_at(a, b, ts),
+                reverse: self.value_at(b, a, ts),
+            }
+        }
+    }
+
+    /// Read both statements at the same instant, in caller order.
+    pub fn mirror(&self, a: &str, b: &str) -> Result<Mirror> {
+        if !self.paired || a == b {
+            return Err(Error::Invalid(
+                "mirror requires two distinct names in a paired matrix".into(),
+            ));
         }
         let cat = read(&self.catalog);
-        by_row
-            .into_iter()
-            .map(|(r, mut cells)| {
-                cells.sort_unstable_by_key(|&(c, _)| c);
-                assemble(&cat, r, cells)
-            })
-            .collect()
-    }
-
-    /// The points of one series of an entity, in time order.
-    pub fn history(&self, entity: &str, name: &str) -> Vec<(i64, Value)> {
-        self.row(entity)
-            .and_then(|v| v.history.get(name).cloned())
-            .map(|points| points.into_iter().collect())
-            .unwrap_or_default()
-    }
-
-    /// The `k` entities whose embedding `name` is most similar (cosine) to
-    /// `query`, best first. A column read: every lane's executor scores its
-    /// share.
-    pub fn nearest(&self, name: &str, query: &[f32], k: usize) -> Vec<(String, f32)> {
-        let Some(col) = read(&self.catalog).col(&Key::Vector(name.to_string())) else {
-            return Vec::new();
-        };
-        let qn = query.iter().map(|x| x * x).sum::<f32>().sqrt();
-        if qn == 0.0 || k == 0 {
-            return Vec::new();
-        }
-        let query: Arc<[f32]> = query.into();
-        let snap = self.snapshot();
-        let parts = self.on_column(col, snap.ts, move |view| {
-            let mut scored = Vec::new();
-            view.for_each(|r, v| {
-                if let Some(x) = v.as_vector() {
-                    if x.len() == query.len() {
-                        let dot: f32 = x.iter().zip(query.iter()).map(|(a, b)| a * b).sum();
-                        let xn = x.iter().map(|a| a * a).sum::<f32>().sqrt();
-                        if xn > 0.0 {
-                            scored.push((dot / (qn * xn), r));
-                        }
-                    }
-                }
+        let (Some(a), Some(b)) = (cat.rows.id(a), cat.rows.id(b)) else {
+            return Ok(Mirror {
+                forward: None,
+                reverse: None,
             });
-            best(scored, k)
-        });
-        drop(snap);
-        let cat = read(&self.catalog);
-        best(parts.into_iter().flatten().collect(), k)
-            .into_iter()
-            .map(|(score, r)| (cat.name(r).to_string(), score))
-            .collect()
+        };
+        let snap = self.snapshot();
+        Ok(self.mirror_at(a, b, snap.ts))
     }
 
-    /// The document (or single value) stored at `path` of an entity.
-    pub fn document(&self, entity: &str, path: &str) -> Result<Option<Json>> {
-        let segs = parse_path(path)?;
-        let root = path_to_string(&segs);
-        let cat = read(&self.catalog);
-        let Some(row) = cat.row(entity) else {
-            return Ok(None);
-        };
-        let cells = {
-            let snap = self.snapshot();
-            self.row_cells(row, snap.ts)
-        };
-        let mut leaves: Vec<(&str, Value)> = cells
-            .into_iter()
-            .filter_map(|(c, v)| match cat.key(c) {
-                Key::Field(p) if is_within(p, &root) => Some((p.as_str(), v)),
-                _ => None,
-            })
-            .collect();
-        if leaves.is_empty() {
-            return Ok(None);
+    /// List only differing pairs. Index reads and both statements use
+    /// one timestamp, even across a concurrent seal or correction.
+    pub fn diagonal(&self, name: &str) -> Result<Vec<Difference>> {
+        if !self.paired {
+            return Err(Error::Invalid("diagonal requires a paired matrix".into()));
         }
-        leaves.sort_by(|a, b| a.0.cmp(b.0));
-        Ok(Some(unflatten(leaves.into_iter().map(|(p, v)| {
-            let full = parse_path(p).expect("stored paths are valid");
-            (full[segs.len()..].to_vec(), v)
-        }))))
+        let cat = read(&self.catalog);
+        let Some(id) = cat.rows.id(name) else {
+            return Ok(Vec::new());
+        };
+        let snap = self.snapshot();
+        if self.value_at(id, id, snap.ts) == Some(Value::Int(0)) {
+            return Ok(Vec::new());
+        }
+        let mut out = Vec::new();
+        for lane in self.lanes.iter() {
+            let view = read(lane).column_view(INDEX | id, snap.ts);
+            view.for_each(|peer, _| {
+                out.push(Difference {
+                    peer: cat.rows.name(peer).to_owned(),
+                    values: self.mirror_at(id, peer, snap.ts),
+                });
+            });
+        }
+        out.sort_unstable_by(|a, b| a.peer.cmp(&b.peer));
+        Ok(out)
     }
 
     /// The live cells of a column at one snapshot, by row, read by every
@@ -1612,97 +1288,37 @@ impl Store {
         cells
     }
 
-    /// `column(path)`: one field across every entity that has it,
-    /// `(entity, value)` in order of entity creation.
-    pub fn column(&self, path: &str) -> Result<Vec<(String, Value)>> {
-        let path = path_to_string(&parse_path(path)?);
-        let Some(col) = read(&self.catalog).field(&path) else {
+    /// The live public cells of a column, in row creation order.
+    pub fn column(&self, name: &str) -> Result<Vec<(String, Value)>> {
+        let Some(col) = self.column_id(name) else {
             return Ok(Vec::new());
         };
-        Ok(self.named_column(col))
-    }
-
-    /// One key of any kind across every entity: a field, an edge, an
-    /// embedding or one time bucket of a series.
-    pub fn column_of(&self, key: &Key) -> Vec<(String, Value)> {
-        let col = read(&self.catalog).col(key);
-        col.map(|col| self.named_column(col)).unwrap_or_default()
-    }
-
-    fn named_column(&self, col: ColumnId) -> Vec<(String, Value)> {
         let cells = self.column_cells(col);
         let cat = read(&self.catalog);
-        cells
+        Ok(cells
             .into_iter()
-            .map(|(r, v)| (cat.name(r).to_string(), v))
-            .collect()
+            .map(|(r, v)| (cat.rows.name(r).to_owned(), v))
+            .collect())
     }
 
-    /// Entities with an edge `label` pointing to `target` (a column read).
-    pub fn in_edges(&self, target: &str, label: &str) -> Vec<String> {
-        let col = {
-            let cat = read(&self.catalog);
-            cat.row(target).and_then(|t| {
-                cat.col(&Key::Edge {
-                    label: label.to_string(),
-                    target: t,
-                })
-            })
-        };
-        let Some(col) = col else {
-            return Vec::new();
-        };
-        let cells = self.column_cells(col);
-        let cat = read(&self.catalog);
-        cells
-            .into_iter()
-            .map(|(r, _)| cat.name(r).to_string())
-            .collect()
-    }
-
-    /// Edges leaving `source` (a row read): `(label, target, value)`.
-    pub fn out_edges(&self, source: &str, label: Option<&str>) -> Vec<(String, String, Value)> {
-        let cat = read(&self.catalog);
-        let Some(row) = cat.row(source) else {
-            return Vec::new();
-        };
-        let cells = {
-            let snap = self.snapshot();
-            self.row_cells(row, snap.ts)
-        };
-        let mut out: Vec<(String, String, Value)> = cells
-            .into_iter()
-            .filter_map(|(c, v)| match cat.key(c) {
-                Key::Edge { label: l, target } if label.is_none_or(|x| x == l) => {
-                    Some((l.clone(), cat.name(*target).to_string(), v))
-                }
-                _ => None,
-            })
-            .collect();
-        out.sort_by(|a, b| (&a.0, &a.1).cmp(&(&b.0, &b.1)));
-        out
-    }
-
-    /// Count, sum, minimum and maximum of a numeric field over all
-    /// entities at one snapshot, every lane scanned by its executor.
-    pub fn aggregate(&self, path: &str) -> Result<Aggregate> {
-        let path = path_to_string(&parse_path(path)?);
-        let col = read(&self.catalog).field(&path);
-        Ok(col.map(|col| self.aggregate_col(col)).unwrap_or_default())
-    }
-
-    /// [`Store::aggregate`] over a key of any kind, for example one time
-    /// bucket of a series.
-    pub fn aggregate_of(&self, key: &Key) -> Aggregate {
-        let col = read(&self.catalog).col(key);
-        col.map(|col| self.aggregate_col(col)).unwrap_or_default()
+    /// Aggregate numeric statements at one snapshot. A paired diagonal
+    /// counts differences and must never be added to the statements.
+    pub fn aggregate(&self, name: &str) -> Result<Aggregate> {
+        Ok(self
+            .column_id(name)
+            .map(|col| self.aggregate_col(col))
+            .unwrap_or_default())
     }
 
     fn aggregate_col(&self, col: ColumnId) -> Aggregate {
         let snap = self.snapshot();
-        self.on_column(col, snap.ts, |view| {
+        let paired = self.paired;
+        self.on_column(col, snap.ts, move |view| {
             let mut a = Aggregate::default();
-            view.for_each(|_, v| {
+            view.for_each(|row, v| {
+                if paired && row == col {
+                    return;
+                }
                 if let Some(x) = v.as_f64() {
                     a.add(x);
                 }
@@ -1716,7 +1332,7 @@ impl Store {
     pub fn stats(&self) -> Stats {
         let (entities, keys) = {
             let cat = read(&self.catalog);
-            (cat.rows_len(), cat.keys_len())
+            (cat.rows.len(), cat.cols().len())
         };
         Stats {
             entities,
@@ -1745,5 +1361,15 @@ impl Drop for Store {
         if self.check().is_ok() {
             let _ = self.wal.flush();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn old_manifest_is_rejected_before_replay() {
+        let old = seal_crc(b"DGM1".to_vec());
+        assert!(matches!(Manifest::decode(&old), Err(Error::Options(msg)) if msg.contains("DGM1")));
     }
 }

@@ -1,6 +1,6 @@
 [package]
 name = "diagonal-mcp"
-description = "MCP server for DiagonalDB: lets an AI agent use the Entity Matrix as its memory over the Model Context Protocol (stdio)."
+description = "Stdio MCP server for DiagonalDB scalar matrices and pair reconciliation."
 version.workspace = true
 edition.workspace = true
 license-file.workspace = true

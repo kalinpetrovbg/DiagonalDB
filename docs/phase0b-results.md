@@ -54,7 +54,7 @@ throughput · p99 latency of point reads (of scans for the scan workload).
 | point reads, zipf, heavy | 58.3k/s · p99 2.71ms | 57.6k/s · p99 2.74ms | 34.5k/s · p99 3.02ms | 19.0k/s · p99 3.21ms | 10.0k/s · p99 3.21ms |
 | mixed 1% scans, heavy | 5.5k/s · p99 34.36ms | 35.1k/s · p99 4.22ms | 25.0k/s · p99 4.37ms | 15.8k/s · p99 4.81ms | 9.0k/s · p99 5.30ms |
 
-### Simulator: lane = cluster node, 4 KB cells (embeddings, documents)
+### Simulator: lane = cluster node, 4 KB cells
 
 | workload | row-partitioned | k=1 (columnar) | k=2 | k=4 | k=8 (diagonal) |
 |---|---|---|---|---|---|

@@ -79,7 +79,7 @@ reads.
 | column scans, one hot column | 59/s · p99 540.07ms · 1.00× | 871/s · p99 36.76ms · 1.00× | 118/s · p99 271.64ms · 8.00× | 871/s · p99 36.76ms · 1.00× |
 | mixed: zipf points + 1% scans | 5.5k/s · p99 34.36ms · 1.03× | 35.1k/s · p99 4.22ms · 1.19× | 6.8k/s · p99 11.59ms · 1.01× | 9.0k/s · p99 5.30ms · 1.00× |
 
-### Simulator: lane = cluster node, 4 KB cells (embeddings, documents)
+### Simulator: lane = cluster node, 4 KB cells
 
 | workload | row-partitioned | columnar-partitioned | column-per-lane | diagonal |
 |---|---|---|---|---|
