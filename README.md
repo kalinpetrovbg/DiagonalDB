@@ -6,13 +6,27 @@
 
 **A database that knows when your data disagrees.**
 
-DiagonalDB is an embedded Rust database prototype for **two-sided reconciliation**.
-It keeps each party's report of the same event. One query shows which
-partners disagree, which have yet to reply and what each side reported.
-The database maintains both parties' counts and the index of differences
-in the same transaction as the reports.
+DiagonalDB is a new kind of database that builds **two-sided reconciliation**
+into the storage engine. Your row holds what you reported. Your column holds
+what your partners reported about you. **The diagonal counts how many
+partners need your attention.**
+
+Write either side first. One query finds missing replies and conflicting
+values. Each correction updates the report, both parties' counts and the
+index of differences in one transaction.
+
+Embed the Rust engine in your application or connect through MCP.
 
 [Try it](#try-it) · [Use cases](#when-it-fits) · [Real data](#electricity-interchange) · [Rust API](#rust-api) · [MCP](#mcp-server) · [Benchmarks](#read-and-write-costs)
+
+## Four database models, one logistics network
+
+| Database | Data model | A question an operator can ask |
+|---|---|---|
+| [PostgreSQL](https://www.postgresql.org/about/) | Relational tables | Which customer orders belong to this shipment? |
+| [Apache Cassandra](https://cassandra.apache.org/doc/latest/cassandra/architecture/overview.html) | Distributed wide-column storage | Which tracking events are stored under this shipment ID? |
+| [ClickHouse](https://clickhouse.com/docs/get-started/about/intro) | Column-oriented analytics | Which routes had the longest average delivery times last month? |
+| **DiagonalDB** | **Paired matrix with a computed diagonal** | **Which partners reported a different quantity, and who has yet to confirm?** |
 
 ## Try it
 
@@ -62,10 +76,11 @@ concurrent correction cannot split a pair across two versions.
 
 ## When it fits
 
-Consider DiagonalDB when each side owns its report, most pairs agree and
-your application frequently needs a list of exceptions. For an occasional
-comparison of records already in SQL, a query against those tables may
-be enough.
+DiagonalDB works best when each side owns its report, most pairs agree and
+operators need an up-to-date list of exceptions throughout the day. In a
+[synthetic benchmark](#read-and-write-costs) with **8,192 partners**,
+one indexed query returned **all 82 discrepancies** with both values in
+**32.70 µs** at the median.
 
 | Application | Two reports about the same fact | What to investigate |
 |---|---|---|

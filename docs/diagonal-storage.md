@@ -34,8 +34,8 @@ The same is true of consecutive rows in a column. Cells at `(a, b)` and
 `(b, a)` have the same sum and live on the same lane. This property matters
 for two independent statements about the same pair.
 
-For a dense table with a row count divisible by `N` the prototype packs
-each lane by column. The local offset uses integer division.
+In a dense table, each lane stores cells in column order. When the row
+count is divisible by `N`, integer division gives the local offset.
 
 ```text
 offset(r, c) = c * (rows / N) + r / N

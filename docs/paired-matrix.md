@@ -10,7 +10,7 @@ still need attention.
 
 DiagonalDB records the discrepancy without deciding which side is right.
 The application must use comparable units, names and reporting periods.
-The prototype compares one current value per direction. Multiple deliveries
+DiagonalDB compares one current value per direction. Multiple deliveries
 between the same two sites need a shared convention, such as a total for a
 specific day in a dedicated matrix.
 
