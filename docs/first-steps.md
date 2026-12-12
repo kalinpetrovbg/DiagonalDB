@@ -5,7 +5,7 @@ One side records dispatch and the other records receipt. The pilot measures
 whether the two independently reported numbers agree. Inspection and
 correction stay with the sites.
 
-[Concept and measurements](paired-matrix.md) · [Next experiments](#next-experiments)
+[Concept and measurements](paired-matrix.md) · [EIA-930 replay](phase2-reconciliation.md) · [Next experiments](#next-experiments)
 
 ## Run the pilot
 
@@ -97,57 +97,50 @@ cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
 cargo run --release --locked -p diagonal-bench -- paired --quick
 cargo run --release --locked -p diagonal-bench -- density --quick
+cargo run --release --locked -p diagonal-bench -- density --snapshot --quick
+cargo run --release --locked -p diagonal-bench -- interchange
 python docs/figures.py --check
 ```
 
 The final command uses Python 3.10+ and the standard library. The quick
 runs check correctness on small inputs. Use the [full protocol](paired-matrix.md#reproduce-the-measurements)
-for timing. The committed [baseline](data/paired.csv) and [density](data/density.csv)
-files are historical measurements. Save new runs separately with the
-commit, hardware, runtime, configuration and date.
+for timing. The committed [baseline](data/paired.csv), [density](data/density.csv)
+and [single-snapshot](data/snapshot-density.csv) files are historical
+measurements. Save new runs separately with the commit, hardware, runtime,
+configuration and date.
 
 ## Next experiments
 
-The items below are proposed work. The sample replay and the first density
-sweep are already runnable. No automatic query switch is enabled.
-
 ### 1. Validate the workload on real reports
 
-- Replay a de-identified sample including a correction, a late report, a
-  duplicate and a genuine disagreement. Re-run it with the two sides
-  arriving in reverse order while preserving each side's edit order.
-- Capture the distribution of peers per site, differences per site, reads
-  per write and the peak number of writers touching a single site.
-- **Acceptance** requires exact pair and value agreement with an independent
-  reconciliation after each batch, and identical final results for both
-  arrival orders. If a pair has multiple independent transfers in one
-  period, establish the matching key before using the result operationally.
+The [public replay](phase2-reconciliation.md#published-reports) checks
+340 EIA-930 statements against an independent map. The original reports
+and a separate simulation of a late arrival, correction and duplicate
+converge in all three orders. A live deployment still needs an application
+trace to measure its own read frequency, edit history and writer overlap.
+For multiple independent transfers per pair and period, agree on a
+matching key before applying this model.
 
 ### 2. Compare two reads at one snapshot
 
-- In [store.rs](../crates/diagonal-store/src/store.rs), prototype an internal
-  scan that takes a single snapshot for both axes. Skip the main diagonal
-  and internal columns. Return the same sorted `Difference` records as
-  `diagonal`. Keep the existing indexed path available for comparison.
-- Extend [storage tests](../crates/diagonal-store/tests/store.rs) with
-  randomized edits, both directions in one commit, missing values, nulls,
-  seals, compaction and reopen. Exercise concurrent corrections in
-  [concurrency tests](../crates/diagonal-store/tests/concurrent.rs).
-- **Acceptance** requires matching records at the same timestamp and no
-  partial transactions under concurrency. Compare the two implementations
-  against an independent map. The two-call benchmark scan cannot provide
-  this guarantee while other threads write.
+The [engine](phase1-engine.md#names-and-cells) now supports a native scan
+and a diagnostic that checks the index and count at one commit boundary.
+[Storage tests](../crates/diagonal-store/tests/store.rs) check both paths
+against an independent matrix. [Concurrency tests](../crates/diagonal-store/tests/concurrent.rs)
+exercise simultaneous edits and seals. The [first measurements](phase2-reconciliation.md#read-costs)
+cover 8,192 partners per hub. Selection remains explicit.
 
 ### 3. Decide whether automatic selection is worthwhile
 
 - Extend [the density benchmark](../crates/diagonal-bench/src/paired.rs)
-  with the single-snapshot scan. Compare rows with 128, 2,048 and 8,192
-  partners. Densely sample 65–100% disagreement. Repeat after corrections
-  and before compaction as well as after sealing.
+  to include small rows like the public sample, then compare rows with
+  128, 2,048 and 8,192 partners. Densely sample 65–100% disagreement.
+  Repeat after corrections and before compaction as well as after sealing.
 - Measure p50 and p99 for both paths, with the same durability and answers.
   Compare a candidate rule against always using the index on held-out
   workloads. Include the cost of obtaining the row size. The existing
-  counter supplies the number of differences. Total peer count needs a separate calculation.
+  counter supplies the number of differences. Total peer count needs a
+  separate calculation.
 - Enable automatic selection only if the held-out results
   show a repeatable improvement for dense reads without a measurable
   regression in the common sparse case. Otherwise retain explicit paths.
@@ -164,8 +157,10 @@ layouts on the target workload.
 
 ## Scope of the prototype
 
-The pilot uses synthetic data. It does not authenticate a reporter, judge
-which quantity is correct, retain a business audit trail, or infer a missing
-transfer when neither site reported it. One process should own a directory.
+The warehouse pilot uses synthetic data. The interchange pilot uses one
+published hour with a separate simulated edit history. Neither pilot can
+authenticate a reporter, decide which quantity is correct, retain a business
+audit trail or infer a transfer when neither site reported it.
+One process should own a directory.
 Existing DGM1 data requires its original reader. Use a fresh directory for
 a persistent DGM2 matrix.

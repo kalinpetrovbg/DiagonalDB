@@ -81,6 +81,10 @@ statements cannot reveal a transfer that neither site recorded.
 - `mirror(a, b)` returns `forward = M[a,b]` and `reverse = M[b,a]`.
 - `diagonal(a)` returns the differing peers sorted by name and both values
   as of one snapshot. Missing names produce an empty list.
+- `row_and_column(a)` returns all peers with either statement, including
+  matches, at one snapshot. `scan_differences(a)` independently computes the
+  differences. `verify_diagonal(a)` checks the count and the indexed result
+  against this scan at the same snapshot.
 - `row` and `column` include the computed diagonal. `aggregate` excludes
   that counter so it cannot change the measured quantity.
 - Setting or removing a diagonal cell rejects the entire transaction.
@@ -227,8 +231,10 @@ the paired store took 3.291 ms against 3.472 ms for the index.
 The measurements do not establish a fixed switch point. At 75% the three
 indexed p50s ranged from 2.691 to 5.258 ms. The two public calls used in
 the scans are also safe to compare here only because the benchmark has no
-concurrent writers. A production scan path would have to read both slices
-at one snapshot. See the [experiment plan](first-steps.md#next-experiments).
+concurrent writers. The [single-snapshot experiment](phase2-reconciliation.md#read-costs)
+measures the native scan separately and retains the two-call join as a
+control. The [experiment plan](first-steps.md#next-experiments) describes
+what would justify choosing a read method automatically.
 
 ### Density trial design
 

@@ -1,4 +1,4 @@
-"""Build the three GitHub figures from the recorded CSVs, using Python 3.10+."""
+"""Build the GitHub figures from the recorded CSVs, using Python 3.10+."""
 
 import argparse
 import csv
@@ -120,11 +120,22 @@ def costs():
     return fig.output()
 
 
-def density():
-    data = medians("density.csv", ["differences", "query"], ["read_p50_us"], 30)
-    fig = Figure(670, "How much does the fraction of differences matter?",
-                 "The index wins at half the peers in disagreement. Near 100% a full "
-                 "row and column scan takes less time. All values are milliseconds.")
+def density(snapshot=False):
+    source = "snapshot-density.csv" if snapshot else "density.csv"
+    data = medians(source, ["differences", "query"], ["read_p50_us"], 30)
+    if snapshot:
+        fig = Figure(670, "Three ways to list differences on the same paired matrix",
+                     "The index wins at 50% disagreement. The single-snapshot scan wins "
+                     "at 75%. At 90% the two read times differ by less than 2%.")
+        labels = [("index", "Index", TEAL), ("paired_scan", "Two calls", ORANGE),
+                  ("snapshot_scan", "Snapshot", BLUE)]
+        note = "The index and the native scan each use one snapshot. Separate row and column calls require a quiet store."
+    else:
+        fig = Figure(670, "How much does the fraction of differences matter?",
+                     "The index wins at half the peers in disagreement. Near 100% a full "
+                     "row and column scan takes less time. All values are milliseconds.")
+        labels = [("index", "Index", TEAL), ("paired_scan", "Paired", ORANGE), ("plain_scan", "Plain", BLUE)]
+        note = "Paired scans read both axes of the indexed store. Plain scans read the same reports in a separate table."
     fig.text(30, 78, "Time to list differences for one row, in milliseconds  /  8,192 peers  /  Median of three p50s", 18, MUTED)
     fig.text(30, 130, "Differing", 16, MUTED, True)
     fig.text(119, 130, "Peers", 16, MUTED, True)
@@ -132,7 +143,6 @@ def density():
         x = 206 + i*105
         fig.text(x, 130, str(i), 16, MUTED, anchor="middle")
         fig.rect(x, 146, 1, 455, GRID)
-    labels = [("index", "Index", TEAL), ("paired_scan", "Paired", ORANGE), ("plain_scan", "Plain", BLUE)]
 
     def mark(i, x, y):
         color = labels[i][2]
@@ -157,7 +167,7 @@ def density():
             mark(i, 206 + ms*105, y + (i-1)*11)
             fig.text(774 + i*111, y+6, f"{ms:.3f}" if ms >= 0.001 else "<0.001",
                      17, color, True, "end")
-    fig.text(30, 645, "Paired scans read both axes of the indexed store. Plain scans read the same reports in a separate table.", 17, MUTED)
+    fig.text(30, 645, note, 17, MUTED)
     return fig.output()
 
 
@@ -165,7 +175,10 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true", help="fail if any committed figure is stale")
     args = parser.parse_args()
-    for name, render in [("warehouse", matrix), ("paired-costs", costs), ("density", density)]:
+    for name, render in [
+        ("warehouse", matrix), ("paired-costs", costs), ("density", density),
+        ("snapshot-density", lambda: density(snapshot=True)),
+    ]:
         path = DOCS / "img" / f"{name}.svg"
         content = render()
         if args.check:
