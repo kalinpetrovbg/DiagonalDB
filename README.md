@@ -29,7 +29,7 @@ reported a meeting that Stefan has yet to confirm. The **2** at Anna–Anna
 counts both cases. When Ivan changes his time to 15:00, one commit changes
 his count to **0** and Anna's to **1**. Neither statement overwrites the other.
 
-Before that correction, the same data answers five questions about Anna.
+Before that correction, the same data answers six questions about Anna.
 
 | Query | Result |
 |---|---|
@@ -38,6 +38,7 @@ Before that correction, the same data answers five questions about Anna.
 | `diagonal("Anna")` | Ivan with both times, and Stefan with 16:00 and a missing reply |
 | `row("Anna")` | Anna's reports about Ivan and Stefan, plus her count |
 | `column("Anna")` | Ivan's report about Anna and her count. Stefan has no entry yet. |
+| `row_and_column("Anna")` | All partners with Anna's report and their reply side by side, as of one commit boundary |
 
 The same pattern can compare quantities shipped and received between sites,
 or the link states reported by two network endpoints. It works best when
@@ -60,6 +61,18 @@ directory. After each batch the pilot seals the store, reopens it and checks
 the index against a full comparison. The expected unresolved pair counts
 are **2 → 1 → 0**. [Replay your own reports](docs/first-steps.md).
 
+## Reconcile a published hour of electricity flows
+
+```sh
+cargo run --release --locked -p diagonal-bench -- interchange
+```
+
+The [EIA-930 replay](docs/phase2-reconciliation.md) checks 340 signed reports
+from one hour. Of 180 pairs, 108 agree, 52 report different flows and 20
+have only one report in this sample. The command checks every pair against
+an independent map in three submission orders. A separate simulation tests
+a late report, a duplicate and a correction. Both runs work offline.
+
 ## Rust API
 
 ```rust
@@ -76,6 +89,8 @@ fn main() -> diagonal_store::Result<()> {
     db.commit(tx)?;
 
     assert_eq!(db.get("Anna", "Anna")?, Some(Value::Int(2)));
+    let pairs = db.row_and_column("Anna")?;
+    assert_eq!(pairs["Stefan"].reverse, None);
     for d in db.diagonal("Anna")? {
         println!("{}  {:?} / {:?}", d.peer, d.values.forward, d.values.reverse);
     }
@@ -89,8 +104,11 @@ fn main() -> diagonal_store::Result<()> {
 }
 ```
 
-`mirror(a, b)` reads both directions at one snapshot. `diagonal(a)` lists
-the peers with unequal or one-sided statements, including both values.
+`mirror(a, b)` reads both directions at one snapshot. `row_and_column(a)`
+does the same for every peer, including agreements. `diagonal(a)` lists
+only unequal or one-sided statements via the index. `scan_differences(a)`
+computes that list from the base cells. `verify_diagonal(a)` checks the
+count and index against a scan at the same snapshot.
 The store maintains the counters and the peer index in the same commit
 as the original edits. The application decides which statement to correct.
 
@@ -124,7 +142,9 @@ the plain scan took 2,681.19 µs. Single-cell commits rose from 2.50 to
 4.50 µs. The plain scan won when all pairs differed. These are medians
 from a synthetic workload comparing two paths in DiagonalDB. The
 [density experiment](docs/paired-matrix.md#when-does-a-scan-win) includes
-eight points between full agreement and full disagreement.
+eight points between full agreement and full disagreement. A
+[second experiment](docs/phase2-reconciliation.md#read-costs) measures
+the single-snapshot scan on the same paired store as the index.
 
 ## Run locally
 
@@ -145,10 +165,13 @@ messages to record a pair and inspect the difference.
 {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"diagonal","arguments":{"row":"Anna"}}}
 ```
 
-The server defaults to paired mode with `get`, `row`, `column`, `write`,
-`aggregate`, `stats`, `mirror` and `diagonal`. Pass `--plain` for a plain
-table with the first six tools. The [tool schemas](crates/diagonal-mcp/src/tools.json)
-describe the arguments. Use distinct directories for the two modes.
+Both modes offer `get`, `row`, `column`, `write`, `aggregate` and `stats`.
+Paired mode is the default. It adds `mirror`, `row_and_column` and
+`diagonal`. Set `method` on `diagonal` to `index` (default), `scan` or
+`verify`. Both peer lists accept `limit` (default 100). The limit truncates
+the reply and leaves the total count intact. See the
+[tool schemas](crates/diagonal-mcp/src/tools.json). Pass `--plain` for a
+plain table and use distinct directories for the two modes.
 
 ### Docker
 
@@ -160,6 +183,7 @@ docker run -i --rm -v diagonaldb-paired:/data diagonaldb-mcp
 ## Design notes
 
 - [Pilot, acceptance checks and next experiments](docs/first-steps.md)
+- [Electricity interchange replay and single-snapshot reads](docs/phase2-reconciliation.md)
 - [Pair semantics, measured costs and SQLite control](docs/paired-matrix.md)
 - [Sparse storage, concurrency and recovery](docs/phase1-engine.md)
 - [Diagonal and banded placement experiments](docs/diagonal-storage.md)

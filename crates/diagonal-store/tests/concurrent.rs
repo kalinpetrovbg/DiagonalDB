@@ -379,7 +379,7 @@ fn concurrent_updates_share_a_counter_and_publish_whole_pairs() {
             if i % 25 == 0 {
                 db.seal().unwrap();
             }
-            let diffs = db.diagonal("hub").unwrap();
+            let diffs = db.verify_diagonal("hub").unwrap();
             assert_eq!(diffs.len(), THREADS);
             for d in diffs {
                 assert_eq!(d.values.forward, Some(1.into()));
@@ -406,4 +406,84 @@ fn concurrent_updates_share_a_counter_and_publish_whole_pairs() {
         Some(Value::Int((THREADS * 51) as i64))
     );
     assert_eq!(db.diagonal("hub").unwrap().len(), THREADS * 51);
+}
+
+/// Odd commits disagree on every pair. Even commits agree on every pair.
+/// The two axes must never expose different generations, even across a seal.
+#[test]
+fn paired_reads_never_mix_generations() {
+    for placement in [
+        Placement::Diagonal,
+        Placement::ByRow,
+        Placement::Banded(2),
+        Placement::PairHash,
+    ] {
+        let dir = TempDir::new(&format!("generation-{placement}"));
+        let db = Store::open_paired(&dir.0, opts(placement, Durability::Buffer)).unwrap();
+        let peers: Vec<_> = (0..24).map(|i| format!("peer{i:02}")).collect();
+        let write_generation = |generation: i64| {
+            let mut tx = Tx::new();
+            for peer in &peers {
+                tx.set("hub", peer, generation).set(
+                    peer,
+                    "hub",
+                    if generation % 2 == 0 {
+                        generation
+                    } else {
+                        -generation
+                    },
+                );
+            }
+            db.commit(tx).unwrap();
+        };
+        write_generation(1);
+        let start = std::sync::Barrier::new(2);
+        thread::scope(|s| {
+            s.spawn(|| {
+                start.wait();
+                for i in 2..=161 {
+                    write_generation(i);
+                    if i % 32 == 0 {
+                        db.seal().unwrap();
+                    }
+                }
+            });
+            start.wait();
+            for _ in 0..100 {
+                let pairs = db.row_and_column("hub").unwrap();
+                assert_eq!(pairs.len(), peers.len());
+                let Some(Value::Int(n)) = pairs[&peers[0]].forward else {
+                    panic!("missing report")
+                };
+                for pair in pairs.values() {
+                    assert_eq!(pair.forward, Some(Value::Int(n)));
+                    assert_eq!(
+                        pair.reverse,
+                        Some(Value::Int(if n % 2 == 0 { n } else { -n }))
+                    );
+                }
+                // Independent queries may see different whole commits.
+                for diffs in [
+                    db.scan_differences("hub").unwrap(),
+                    db.verify_diagonal("hub").unwrap(),
+                ] {
+                    if diffs.is_empty() {
+                        continue;
+                    }
+                    assert_eq!(diffs.len(), peers.len());
+                    let Some(Value::Int(n)) = diffs[0].values.forward else {
+                        panic!("missing forward value")
+                    };
+                    assert_eq!(n % 2, 1);
+                    for (peer, d) in peers.iter().zip(diffs) {
+                        assert_eq!(peer, &d.peer);
+                        assert_eq!(d.values.forward, Some(Value::Int(n)));
+                        assert_eq!(d.values.reverse, Some(Value::Int(-n)));
+                    }
+                }
+            }
+        });
+        db.compact().unwrap();
+        assert_eq!(db.verify_diagonal("hub").unwrap().len(), peers.len());
+    }
 }

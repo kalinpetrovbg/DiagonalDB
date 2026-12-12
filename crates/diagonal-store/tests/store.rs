@@ -65,6 +65,9 @@ fn literal_columns_are_independent() {
             (2, 5.5, Some(2.5), Some(3.0))
         );
         assert!(db.diagonal("a").is_err());
+        assert!(db.scan_differences("a").is_err());
+        assert!(db.row_and_column("a").is_err());
+        assert!(db.verify_diagonal("a").is_err());
     }
 }
 
@@ -345,6 +348,9 @@ fn the_diagonal_is_derived_and_private_index_cells_are_invisible() {
         let dir = TempDir::new(&format!("paired-{placement}"));
         let db = Store::open_paired(&dir.0, opts(placement)).unwrap();
         assert_eq!(db.get("A", "A").unwrap(), None);
+        assert!(db.row_and_column("A").unwrap().is_empty());
+        assert!(db.scan_differences("A").unwrap().is_empty());
+        assert!(db.verify_diagonal("A").unwrap().is_empty());
         let mut tx = Tx::new();
         tx.set("A", "B", "14:00")
             .set("B", "A", "15:00")
@@ -357,6 +363,16 @@ fn the_diagonal_is_derived_and_private_index_cells_are_invisible() {
         assert_eq!(db.get("A", "A").unwrap(), Some(2.into()));
         assert_eq!(db.get("D", "D").unwrap(), Some(0.into()));
         let diffs = db.diagonal("A").unwrap();
+        assert_eq!(db.scan_differences("A").unwrap(), diffs);
+        assert_eq!(db.verify_diagonal("A").unwrap(), diffs);
+        let pairs = db.row_and_column("A").unwrap();
+        assert_eq!(
+            pairs.keys().map(String::as_str).collect::<Vec<_>>(),
+            ["B", "C", "D"]
+        );
+        assert_eq!(pairs["C"].forward, None);
+        assert_eq!(pairs["C"].reverse, Some(Value::Null));
+        assert_eq!(pairs["D"].forward, pairs["D"].reverse);
         assert_eq!(
             diffs.iter().map(|d| d.peer.as_str()).collect::<Vec<_>>(),
             ["B", "C"]
@@ -441,6 +457,21 @@ fn paired_index_matches_a_full_scan_through_seals_and_recovery() {
                     .filter(|&j| expected[i][j] != expected[j][i])
                     .collect();
                 let got = db.diagonal(name).unwrap();
+                assert_eq!(got, db.scan_differences(name).unwrap());
+                assert_eq!(got, db.verify_diagonal(name).unwrap());
+                let pairs = db.row_and_column(name).unwrap();
+                assert!(!pairs.contains_key(name));
+                for (j, peer) in names.iter().enumerate() {
+                    let pair = pairs.get(peer);
+                    assert_eq!(
+                        pair.is_some(),
+                        expected[i][j].is_some() || expected[j][i].is_some()
+                    );
+                    if let Some(pair) = pair {
+                        assert_eq!(pair.forward, expected[i][j]);
+                        assert_eq!(pair.reverse, expected[j][i]);
+                    }
+                }
                 assert_eq!(got.len(), peers.len(), "{placement} round {round} / {name}");
                 if expected[i].iter().any(Option::is_some)
                     || expected.iter().any(|r| r[i].is_some())

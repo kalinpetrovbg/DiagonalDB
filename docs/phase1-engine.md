@@ -23,16 +23,29 @@ persisted in the catalog and write-ahead log.
 | `aggregate(name)` | Count, sum, minimum, maximum and mean of numeric statements |
 | `mirror(a, b)` | Read both directions of a pair of distinct names |
 | `diagonal(name)` | List differing peers in name order with both statements |
+| `row_and_column(name)` | Return a map of all peers to their two optional statements |
+| `scan_differences(name)` | Compute the sorted differences directly from the two axes |
+| `verify_diagonal(name)` | Return the differences after checking the stored count and index against both axes |
 
-The last two operations require a [paired matrix](paired-matrix.md). Its
+The last five operations require a [paired matrix](paired-matrix.md). Its
 read-only diagonal is visible in point, row and column reads. Numeric
 aggregation excludes that count. Private index entries never appear in
 `row`, `column` or `cell_ids`. The physical count in `stats().cells()`
 includes index entries, tombstones and copies in separate tiles.
 
-Each read uses its own snapshot. Use `mirror` or `diagonal` when both
-sides must come from the same commit boundary. Two separate calls can
-observe different commits.
+Each read uses its own snapshot. The five paired operations keep a single
+snapshot registered until both directions have been read. Two separate
+calls to `row` and `column` can observe different commits.
+
+`row_and_column` joins the live row and column by numeric peer ID, omits
+the diagonal and returns a `BTreeMap<String, Mirror>` ordered by peer name.
+An absent statement is `None` and an explicit null is `Some(Value::Null)`.
+`scan_differences` uses the same join, discards matches before looking up
+names and sorts the remaining peers. Neither uses the index to select peers.
+For unknown names, both return empty collections. `verify_diagonal` also
+reads the index when the stored count is zero. It reports `Error::Corrupt`
+if the count or ordered list disagrees with the scan. See the
+[correctness tests and measurements](phase2-reconciliation.md).
 
 ## Placement
 

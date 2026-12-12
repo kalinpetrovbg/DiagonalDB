@@ -146,6 +146,27 @@
     }
   },
   {
+    "name": "row_and_column",
+    "description": "Read both statements for every peer at one snapshot, including matches. Count all peers and list up to limit in name order.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "row": {
+          "type": "string"
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 100
+        }
+      },
+      "required": [
+        "row"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
     "name": "diagonal",
     "description": "Count differences and list the first differing peers with both statements.",
     "inputSchema": {
@@ -153,6 +174,12 @@
       "properties": {
         "row": {
           "type": "string"
+        },
+        "method": {
+          "type": "string",
+          "enum": ["index", "scan", "verify"],
+          "default": "index",
+          "description": "Use the stored index, scan both axes, or verify the count and index against a scan at the same snapshot."
         },
         "limit": {
           "type": "integer",

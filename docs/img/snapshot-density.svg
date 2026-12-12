@@ -1,0 +1,116 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="670" viewBox="0 0 1040 670" role="img" aria-labelledby="title desc" font-family="Segoe UI, Helvetica, Arial, sans-serif">
+<title id="title">Three ways to list differences on the same paired matrix</title>
+<desc id="desc">The index wins at 50% disagreement. The single-snapshot scan wins at 75%. At 90% the two read times differ by less than 2%.</desc>
+<rect width="100%" height="100%" fill="#FFFFFF"/>
+<text x="30.00" y="43.00" text-anchor="start" font-size="28" fill="#122C43" font-weight="600">Three ways to list differences on the same paired matrix</text>
+<text x="30.00" y="78.00" text-anchor="start" font-size="18" fill="#425C70" font-weight="400">Time to list differences for one row, in milliseconds  /  8,192 peers  /  Median of three p50s</text>
+<text x="30.00" y="130.00" text-anchor="start" font-size="16" fill="#425C70" font-weight="600">Differing</text>
+<text x="119.00" y="130.00" text-anchor="start" font-size="16" fill="#425C70" font-weight="600">Peers</text>
+<text x="206.00" y="130.00" text-anchor="middle" font-size="16" fill="#425C70" font-weight="400">0</text>
+<rect x="206.00" y="146.00" width="1.00" height="455.00" rx="0" fill="#D5E1E9"/>
+<text x="311.00" y="130.00" text-anchor="middle" font-size="16" fill="#425C70" font-weight="400">1</text>
+<rect x="311.00" y="146.00" width="1.00" height="455.00" rx="0" fill="#D5E1E9"/>
+<text x="416.00" y="130.00" text-anchor="middle" font-size="16" fill="#425C70" font-weight="400">2</text>
+<rect x="416.00" y="146.00" width="1.00" height="455.00" rx="0" fill="#D5E1E9"/>
+<text x="521.00" y="130.00" text-anchor="middle" font-size="16" fill="#425C70" font-weight="400">3</text>
+<rect x="521.00" y="146.00" width="1.00" height="455.00" rx="0" fill="#D5E1E9"/>
+<text x="626.00" y="130.00" text-anchor="middle" font-size="16" fill="#425C70" font-weight="400">4</text>
+<rect x="626.00" y="146.00" width="1.00" height="455.00" rx="0" fill="#D5E1E9"/>
+<circle cx="704.00" cy="123" r="6" fill="#00776D"/>
+<text x="718.00" y="130.00" text-anchor="start" font-size="17" fill="#00776D" font-weight="600">Index</text>
+<path d="M815.00 116l7 7-7 7-7-7z" fill="#B95A14"/>
+<text x="829.00" y="130.00" text-anchor="start" font-size="17" fill="#B95A14" font-weight="600">Two calls</text>
+<rect x="921.00" y="118.00" width="10.00" height="10.00" rx="0" fill="#325BAB"/>
+<text x="940.00" y="130.00" text-anchor="start" font-size="17" fill="#325BAB" font-weight="600">Snapshot</text>
+<text x="91.00" y="173.00" text-anchor="end" font-size="17" fill="#122C43" font-weight="400">0%</text>
+<text x="164.00" y="173.00" text-anchor="end" font-size="17" fill="#425C70" font-weight="400">0</text>
+<rect x="30.00" y="190.00" width="980.00" height="1.00" rx="0" fill="#D5E1E9"/>
+<circle cx="206.03" cy="156" r="6" fill="#00776D"/>
+<text x="774.00" y="173.00" text-anchor="end" font-size="17" fill="#00776D" font-weight="600">&lt;0.001</text>
+<path d="M554.77 160l7 7-7 7-7-7z" fill="#B95A14"/>
+<text x="885.00" y="173.00" text-anchor="end" font-size="17" fill="#B95A14" font-weight="600">3.322</text>
+<rect x="336.08" y="173.00" width="10.00" height="10.00" rx="0" fill="#325BAB"/>
+<text x="996.00" y="173.00" text-anchor="end" font-size="17" fill="#325BAB" font-weight="600">1.286</text>
+<text x="91.00" y="219.00" text-anchor="end" font-size="17" fill="#122C43" font-weight="400">1%</text>
+<text x="164.00" y="219.00" text-anchor="end" font-size="17" fill="#425C70" font-weight="400">82</text>
+<rect x="30.00" y="236.00" width="980.00" height="1.00" rx="0" fill="#D5E1E9"/>
+<circle cx="212.42" cy="202" r="6" fill="#00776D"/>
+<text x="774.00" y="219.00" text-anchor="end" font-size="17" fill="#00776D" font-weight="600">0.061</text>
+<path d="M564.98 206l7 7-7 7-7-7z" fill="#B95A14"/>
+<text x="885.00" y="219.00" text-anchor="end" font-size="17" fill="#B95A14" font-weight="600">3.419</text>
+<rect x="351.63" y="219.00" width="10.00" height="10.00" rx="0" fill="#325BAB"/>
+<text x="996.00" y="219.00" text-anchor="end" font-size="17" fill="#325BAB" font-weight="600">1.435</text>
+<text x="91.00" y="265.00" text-anchor="end" font-size="17" fill="#122C43" font-weight="400">5%</text>
+<text x="164.00" y="265.00" text-anchor="end" font-size="17" fill="#425C70" font-weight="400">410</text>
+<rect x="30.00" y="282.00" width="980.00" height="1.00" rx="0" fill="#D5E1E9"/>
+<circle cx="250.47" cy="248" r="6" fill="#00776D"/>
+<text x="774.00" y="265.00" text-anchor="end" font-size="17" fill="#00776D" font-weight="600">0.424</text>
+<path d="M615.90 252l7 7-7 7-7-7z" fill="#B95A14"/>
+<text x="885.00" y="265.00" text-anchor="end" font-size="17" fill="#B95A14" font-weight="600">3.904</text>
+<rect x="352.38" y="265.00" width="10.00" height="10.00" rx="0" fill="#325BAB"/>
+<text x="996.00" y="265.00" text-anchor="end" font-size="17" fill="#325BAB" font-weight="600">1.442</text>
+<text x="91.00" y="311.00" text-anchor="end" font-size="17" fill="#122C43" font-weight="400">10%</text>
+<text x="164.00" y="311.00" text-anchor="end" font-size="17" fill="#425C70" font-weight="400">819</text>
+<rect x="30.00" y="328.00" width="980.00" height="1.00" rx="0" fill="#D5E1E9"/>
+<circle cx="260.93" cy="294" r="6" fill="#00776D"/>
+<text x="774.00" y="311.00" text-anchor="end" font-size="17" fill="#00776D" font-weight="600">0.523</text>
+<path d="M580.37 298l7 7-7 7-7-7z" fill="#B95A14"/>
+<text x="885.00" y="311.00" text-anchor="end" font-size="17" fill="#B95A14" font-weight="600">3.565</text>
+<rect x="393.57" y="311.00" width="10.00" height="10.00" rx="0" fill="#325BAB"/>
+<text x="996.00" y="311.00" text-anchor="end" font-size="17" fill="#325BAB" font-weight="600">1.834</text>
+<text x="91.00" y="357.00" text-anchor="end" font-size="17" fill="#122C43" font-weight="400">25%</text>
+<text x="164.00" y="357.00" text-anchor="end" font-size="17" fill="#425C70" font-weight="400">2,048</text>
+<rect x="30.00" y="374.00" width="980.00" height="1.00" rx="0" fill="#D5E1E9"/>
+<circle cx="325.20" cy="340" r="6" fill="#00776D"/>
+<text x="774.00" y="357.00" text-anchor="end" font-size="17" fill="#00776D" font-weight="600">1.135</text>
+<path d="M596.16 344l7 7-7 7-7-7z" fill="#B95A14"/>
+<text x="885.00" y="357.00" text-anchor="end" font-size="17" fill="#B95A14" font-weight="600">3.716</text>
+<rect x="414.12" y="357.00" width="10.00" height="10.00" rx="0" fill="#325BAB"/>
+<text x="996.00" y="357.00" text-anchor="end" font-size="17" fill="#325BAB" font-weight="600">2.030</text>
+<text x="91.00" y="403.00" text-anchor="end" font-size="17" fill="#122C43" font-weight="400">50%</text>
+<text x="164.00" y="403.00" text-anchor="end" font-size="17" fill="#425C70" font-weight="400">4,096</text>
+<rect x="30.00" y="420.00" width="980.00" height="1.00" rx="0" fill="#D5E1E9"/>
+<circle cx="421.57" cy="386" r="6" fill="#00776D"/>
+<text x="774.00" y="403.00" text-anchor="end" font-size="17" fill="#00776D" font-weight="600">2.053</text>
+<path d="M570.34 390l7 7-7 7-7-7z" fill="#B95A14"/>
+<text x="885.00" y="403.00" text-anchor="end" font-size="17" fill="#B95A14" font-weight="600">3.470</text>
+<rect x="470.22" y="403.00" width="10.00" height="10.00" rx="0" fill="#325BAB"/>
+<text x="996.00" y="403.00" text-anchor="end" font-size="17" fill="#325BAB" font-weight="600">2.564</text>
+<text x="91.00" y="449.00" text-anchor="end" font-size="17" fill="#122C43" font-weight="400">65%</text>
+<text x="164.00" y="449.00" text-anchor="end" font-size="17" fill="#425C70" font-weight="400">5,325</text>
+<rect x="30.00" y="466.00" width="980.00" height="1.00" rx="0" fill="#D5E1E9"/>
+<circle cx="526.31" cy="432" r="6" fill="#00776D"/>
+<text x="774.00" y="449.00" text-anchor="end" font-size="17" fill="#00776D" font-weight="600">3.051</text>
+<path d="M592.51 436l7 7-7 7-7-7z" fill="#B95A14"/>
+<text x="885.00" y="449.00" text-anchor="end" font-size="17" fill="#B95A14" font-weight="600">3.681</text>
+<rect x="510.04" y="449.00" width="10.00" height="10.00" rx="0" fill="#325BAB"/>
+<text x="996.00" y="449.00" text-anchor="end" font-size="17" fill="#325BAB" font-weight="600">2.943</text>
+<text x="91.00" y="495.00" text-anchor="end" font-size="17" fill="#122C43" font-weight="400">75%</text>
+<text x="164.00" y="495.00" text-anchor="end" font-size="17" fill="#425C70" font-weight="400">6,144</text>
+<rect x="30.00" y="512.00" width="980.00" height="1.00" rx="0" fill="#D5E1E9"/>
+<circle cx="590.08" cy="478" r="6" fill="#00776D"/>
+<text x="774.00" y="495.00" text-anchor="end" font-size="17" fill="#00776D" font-weight="600">3.658</text>
+<path d="M637.50 482l7 7-7 7-7-7z" fill="#B95A14"/>
+<text x="885.00" y="495.00" text-anchor="end" font-size="17" fill="#B95A14" font-weight="600">4.110</text>
+<rect x="498.54" y="495.00" width="10.00" height="10.00" rx="0" fill="#325BAB"/>
+<text x="996.00" y="495.00" text-anchor="end" font-size="17" fill="#325BAB" font-weight="600">2.834</text>
+<text x="91.00" y="541.00" text-anchor="end" font-size="17" fill="#122C43" font-weight="400">90%</text>
+<text x="164.00" y="541.00" text-anchor="end" font-size="17" fill="#425C70" font-weight="400">7,373</text>
+<rect x="30.00" y="558.00" width="980.00" height="1.00" rx="0" fill="#D5E1E9"/>
+<circle cx="572.27" cy="524" r="6" fill="#00776D"/>
+<text x="774.00" y="541.00" text-anchor="end" font-size="17" fill="#00776D" font-weight="600">3.488</text>
+<path d="M601.89 528l7 7-7 7-7-7z" fill="#B95A14"/>
+<text x="885.00" y="541.00" text-anchor="end" font-size="17" fill="#B95A14" font-weight="600">3.770</text>
+<rect x="573.90" y="541.00" width="10.00" height="10.00" rx="0" fill="#325BAB"/>
+<text x="996.00" y="541.00" text-anchor="end" font-size="17" fill="#325BAB" font-weight="600">3.551</text>
+<text x="91.00" y="587.00" text-anchor="end" font-size="17" fill="#122C43" font-weight="400">100%</text>
+<text x="164.00" y="587.00" text-anchor="end" font-size="17" fill="#425C70" font-weight="400">8,192</text>
+<rect x="30.00" y="604.00" width="980.00" height="1.00" rx="0" fill="#D5E1E9"/>
+<circle cx="619.59" cy="570" r="6" fill="#00776D"/>
+<text x="774.00" y="587.00" text-anchor="end" font-size="17" fill="#00776D" font-weight="600">3.939</text>
+<path d="M608.06 574l7 7-7 7-7-7z" fill="#B95A14"/>
+<text x="885.00" y="587.00" text-anchor="end" font-size="17" fill="#B95A14" font-weight="600">3.829</text>
+<rect x="561.72" y="587.00" width="10.00" height="10.00" rx="0" fill="#325BAB"/>
+<text x="996.00" y="587.00" text-anchor="end" font-size="17" fill="#325BAB" font-weight="600">3.435</text>
+<text x="30.00" y="645.00" text-anchor="start" font-size="17" fill="#425C70" font-weight="400">The index and the native scan each use one snapshot. Separate row and column calls require a quiet store.</text>
+</svg>

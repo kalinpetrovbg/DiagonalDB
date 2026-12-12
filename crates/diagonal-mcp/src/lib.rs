@@ -12,7 +12,7 @@ const INSTRUCTIONS: &str =
 const PAIRED_INSTRUCTIONS: &str =
     "Each cell holds a scalar. Names are literal. Use write for atomic edits. \
 In this matrix the axes share names. The diagonal is a read-only count of differences. \
-Use mirror for both directions and diagonal to list the differences for one name.";
+Use mirror for one pair, row_and_column for all peers and diagonal for differences.";
 
 pub struct Server {
     db: Store,
@@ -93,6 +93,27 @@ fn pair(values: Mirror) -> Json {
     ])
 }
 
+fn peer_list(
+    key: &str,
+    pairs: impl ExactSizeIterator<Item = (String, Mirror)>,
+    limit: usize,
+) -> Json {
+    Json::object([
+        ("count", int(pairs.len())),
+        (
+            key,
+            Json::Array(
+                pairs
+                    .take(limit)
+                    .map(|(peer, values)| {
+                        Json::object([("peer", Json::Str(peer)), ("values", pair(values))])
+                    })
+                    .collect(),
+            ),
+        ),
+    ])
+}
+
 impl Server {
     pub fn new(db: Store) -> Server {
         let mut tools = Json::parse(TOOLS).expect("tools.json is valid JSON");
@@ -101,7 +122,7 @@ impl Server {
                 list.retain(|t| {
                     !matches!(
                         t.get("name").and_then(Json::as_str),
-                        Some("mirror" | "diagonal")
+                        Some("mirror" | "row_and_column" | "diagonal")
                     )
                 });
             }
@@ -210,27 +231,29 @@ impl Server {
                 db.mirror(req_str(a, "row")?, req_str(a, "column")?)
                     .map_err(err)?,
             )),
+            "row_and_column" => {
+                let pairs = db.row_and_column(req_str(a, "row")?).map_err(err)?;
+                Ok(peer_list(
+                    "pairs",
+                    pairs.into_iter(),
+                    opt_usize(a, "limit", 100),
+                ))
+            }
             "diagonal" => {
-                let diffs = db.diagonal(req_str(a, "row")?).map_err(err)?;
-                let limit = opt_usize(a, "limit", 100);
-                Ok(Json::object([
-                    ("count", int(diffs.len())),
-                    (
-                        "differences",
-                        Json::Array(
-                            diffs
-                                .into_iter()
-                                .take(limit)
-                                .map(|d| {
-                                    Json::object([
-                                        ("peer", Json::Str(d.peer)),
-                                        ("values", pair(d.values)),
-                                    ])
-                                })
-                                .collect(),
-                        ),
-                    ),
-                ]))
+                let row = req_str(a, "row")?;
+                let method = a.get("method").map_or(Some("index"), Json::as_str);
+                let diffs = match method {
+                    Some("index") => db.diagonal(row),
+                    Some("scan") => db.scan_differences(row),
+                    Some("verify") => db.verify_diagonal(row),
+                    _ => return Err("method must be index, scan or verify".into()),
+                }
+                .map_err(err)?;
+                Ok(peer_list(
+                    "differences",
+                    diffs.into_iter().map(|d| (d.peer, d.values)),
+                    opt_usize(a, "limit", 100),
+                ))
             }
             "column" => {
                 let col = db.column(req_str(a, "column")?).map_err(err)?;
@@ -353,7 +376,7 @@ mod tests {
         )
         .unwrap();
         let tools = list.get("result").unwrap().get("tools").unwrap();
-        assert_eq!(tools.as_array().unwrap().len(), 8);
+        assert_eq!(tools.as_array().unwrap().len(), 9);
         assert_eq!(list.get("id"), Some(&Json::Str("a".into())));
         assert!(srv
             .handle_line(r#"{"jsonrpc":"2.0","id":3,"method":"nope"}"#)
@@ -403,6 +426,63 @@ mod tests {
             call(&mut srv, 6, "row", r#"{"row":"A"}"#).0,
             r#"{"A":0,"B":null}"#
         );
+    }
+
+    #[test]
+    fn plain_mode_hides_and_rejects_paired_queries() {
+        let dir = TempDir(
+            std::env::temp_dir().join(format!("diagonaldb-mcp-plain-{}", std::process::id())),
+        );
+        let mut srv = Server::new(Store::open(&dir.0, Options::default()).unwrap());
+        assert_eq!(srv.tools.as_array().unwrap().len(), 6);
+        for tool in ["mirror", "diagonal", "row_and_column"] {
+            assert!(!srv
+                .tools
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|t| t.get("name").and_then(Json::as_str) == Some(tool)));
+            assert!(call(&mut srv, 1, tool, r#"{"row":"A","column":"B"}"#).1);
+        }
+    }
+
+    #[test]
+    fn paired_tools_share_the_same_values_and_limit_only_the_output() {
+        let (mut srv, _dir) = server("scan");
+        let (_, failed) = call(
+            &mut srv,
+            1,
+            "write",
+            r#"{"ops":[{"op":"set","row":"C","column":"A","value":null},{"op":"set","row":"B","column":"A","value":2},{"op":"set","row":"A","column":"B","value":2}]}"#,
+        );
+        assert!(!failed);
+        let (all, failed) = call(&mut srv, 2, "row_and_column", r#"{"row":"A","limit":1}"#);
+        assert!(!failed);
+        assert_eq!(
+            all,
+            r#"{"count":2,"pairs":[{"peer":"B","values":{"forward":{"present":true,"value":2},"reverse":{"present":true,"value":2}}}]}"#
+        );
+        let indexed = call(&mut srv, 3, "diagonal", r#"{"row":"A"}"#);
+        assert!(!indexed.1);
+        assert_eq!(
+            indexed.0,
+            r#"{"count":1,"differences":[{"peer":"C","values":{"forward":{"present":false},"reverse":{"present":true,"value":null}}}]}"#
+        );
+        for method in ["index", "scan", "verify"] {
+            let args = format!(r#"{{"row":"A","method":"{method}"}}"#);
+            assert_eq!(call(&mut srv, 4, "diagonal", &args), indexed);
+        }
+        assert_eq!(
+            call(
+                &mut srv,
+                5,
+                "diagonal",
+                r#"{"row":"A","method":"verify","limit":0}"#
+            )
+            .0,
+            r#"{"count":1,"differences":[]}"#
+        );
+        assert!(call(&mut srv, 6, "diagonal", r#"{"row":"A","method":"oops"}"#).1);
     }
 
     #[test]
