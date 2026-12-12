@@ -45,7 +45,7 @@
 //! log. A transaction that only uses known entities and keys shares the
 //! catalog; one that adds names holds it alone.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fmt;
 use std::fs::{self, File};
 use std::io::Write;
@@ -1245,43 +1245,140 @@ impl Store {
         Ok(self.mirror_at(a, b, snap.ts))
     }
 
-    /// List only differing pairs. Index reads and both statements use
-    /// one timestamp, even across a concurrent seal or correction.
-    pub fn diagonal(&self, name: &str) -> Result<Vec<Difference>> {
+    /// Keep a single registration alive until all lane reads finish. The
+    /// catalog guard fixes the mapping from the common axis to peer names.
+    fn paired_read<T: Default>(
+        &self,
+        name: &str,
+        query: impl FnOnce(&Catalog, RowId, Ts) -> Result<T>,
+    ) -> Result<T> {
         if !self.paired {
-            return Err(Error::Invalid("diagonal requires a paired matrix".into()));
+            return Err(Error::Invalid("this query requires a paired matrix".into()));
         }
         let cat = read(&self.catalog);
         let Some(id) = cat.rows.id(name) else {
-            return Ok(Vec::new());
+            return Ok(T::default());
         };
         let snap = self.snapshot();
-        if self.value_at(id, id, snap.ts) == Some(Value::Int(0)) {
-            return Ok(Vec::new());
-        }
+        query(&cat, id, snap.ts)
+    }
+
+    /// List differing pairs from the index. Index reads and both statements
+    /// use one timestamp, even across a concurrent seal or correction.
+    pub fn diagonal(&self, name: &str) -> Result<Vec<Difference>> {
+        self.paired_read(name, |cat, id, ts| {
+            if self.value_at(id, id, ts) == Some(Value::Int(0)) {
+                return Ok(Vec::new());
+            }
+            Ok(self.indexed_at(cat, id, ts))
+        })
+    }
+
+    fn indexed_at(&self, cat: &Catalog, id: RowId, ts: Ts) -> Vec<Difference> {
         let mut out = Vec::new();
         for lane in self.lanes.iter() {
-            let view = read(lane).column_view(INDEX | id, snap.ts);
+            let view = read(lane).column_view(INDEX | id, ts);
             view.for_each(|peer, _| {
                 out.push(Difference {
                     peer: cat.rows.name(peer).to_owned(),
-                    values: self.mirror_at(id, peer, snap.ts),
+                    values: self.mirror_at(id, peer, ts),
                 });
             });
         }
         out.sort_unstable_by(|a, b| a.peer.cmp(&b.peer));
-        Ok(out)
+        out
     }
 
-    /// The live cells of a column at one snapshot, by row, read by every
-    /// lane's executor.
-    fn column_cells(&self, col: ColumnId) -> Vec<(RowId, Value)> {
-        let snap = self.snapshot();
-        let parts = self.on_column(col, snap.ts, |view| {
+    /// Read both axes at one snapshot, keyed by peer. Returns every peer
+    /// with at least one statement, including matches. The read-only count
+    /// and private index entries are excluded. Requires a paired matrix.
+    pub fn row_and_column(&self, name: &str) -> Result<BTreeMap<String, Mirror>> {
+        self.paired_read(name, |cat, id, ts| {
+            let mut out = BTreeMap::new();
+            self.visit_pairs_at(id, ts, |peer, values| {
+                out.insert(cat.rows.name(peer).to_owned(), values);
+            });
+            Ok(out)
+        })
+    }
+
+    /// Read both directions from the base cells without consulting the
+    /// count or index. Same ordering and semantics as [`Self::diagonal`].
+    pub fn scan_differences(&self, name: &str) -> Result<Vec<Difference>> {
+        self.paired_read(name, |cat, id, ts| Ok(self.scanned_at(cat, id, ts)))
+    }
+
+    fn scanned_at(&self, cat: &Catalog, id: RowId, ts: Ts) -> Vec<Difference> {
+        let mut out = Vec::new();
+        self.visit_pairs_at(id, ts, |peer, values| {
+            if values.forward != values.reverse {
+                out.push(Difference {
+                    peer: cat.rows.name(peer).to_owned(),
+                    values,
+                });
+            }
+        });
+        out.sort_unstable_by(|a, b| a.peer.cmp(&b.peer));
+        out
+    }
+
+    /// Independent, sparse full outer join by numeric ID. A differences-only
+    /// scan only looks up the names of peers that differ.
+    fn visit_pairs_at(&self, id: RowId, ts: Ts, mut visit: impl FnMut(RowId, Mirror)) {
+        let mut forward: HashMap<_, _> = self
+            .row_cells(id, ts)
+            .into_iter()
+            .filter(|(peer, _)| *peer != id)
+            .collect();
+        for (peer, reverse) in self.column_parts_at(id, ts).into_iter().flatten() {
+            if peer != id {
+                visit(
+                    peer,
+                    Mirror {
+                        forward: forward.remove(&peer),
+                        reverse: Some(reverse),
+                    },
+                );
+            }
+        }
+        for (peer, value) in forward {
+            visit(
+                peer,
+                Mirror {
+                    forward: Some(value),
+                    reverse: None,
+                },
+            );
+        }
+    }
+
+    /// Diagnostic read. Check the stored count and the entire index against
+    /// an independent scan at one snapshot, including when the count is zero.
+    /// Returns the verified differences or [`Error::Corrupt`].
+    pub fn verify_diagonal(&self, name: &str) -> Result<Vec<Difference>> {
+        self.paired_read(name, |cat, id, ts| {
+            let scanned = self.scanned_at(cat, id, ts);
+            if self.value_at(id, id, ts) != Some(Value::Int(scanned.len() as i64))
+                || self.indexed_at(cat, id, ts) != scanned
+            {
+                return Err(corrupt("paired count or index disagrees with base cells"));
+            }
+            Ok(scanned)
+        })
+    }
+
+    /// The caller holds the snapshot while executors copy column values.
+    fn column_parts_at(&self, col: ColumnId, ts: Ts) -> Vec<Vec<(RowId, Value)>> {
+        self.on_column(col, ts, |view| {
             let mut out = Vec::new();
             view.for_each(|r, v| out.push((r, v.clone())));
             out
-        });
+        })
+    }
+
+    fn column_cells(&self, col: ColumnId) -> Vec<(RowId, Value)> {
+        let snap = self.snapshot();
+        let parts = self.column_parts_at(col, snap.ts);
         drop(snap);
         let mut cells: Vec<(RowId, Value)> = parts.into_iter().flatten().collect();
         cells.sort_unstable_by_key(|&(r, _)| r);
@@ -1367,6 +1464,38 @@ impl Drop for Store {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn verification_detects_a_bad_counter_and_a_stale_marker() {
+        let dir = std::env::temp_dir().join(format!("diagonal-verify-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        let db = Store::open_paired(&dir, Options::default()).unwrap();
+        let mut tx = Tx::new();
+        tx.set("A", "B", 7);
+        db.commit(tx).unwrap();
+        let a = db.row_id("A").unwrap();
+        let b = db.row_id("B").unwrap();
+        let expected = db.diagonal("A").unwrap();
+
+        // Inject bad derived cells in this isolated store's memory only.
+        let inject = |r, c, value| {
+            let ts = db.clock.visible() + 1;
+            write(&db.lanes[db.lane_of(r, c)]).put(r, c, ts, Some(value), ts - 1);
+            db.clock.end(ts);
+        };
+        inject(a, a, Value::Int(0));
+        assert!(db.diagonal("A").unwrap().is_empty());
+        assert_eq!(db.scan_differences("A").unwrap(), expected);
+        assert!(matches!(db.verify_diagonal("A"), Err(Error::Corrupt(_))));
+
+        // Both directions now match, but the original marker is still live.
+        inject(b, a, Value::Int(7));
+        assert!(db.scan_differences("A").unwrap().is_empty());
+        assert!(matches!(db.verify_diagonal("A"), Err(Error::Corrupt(_))));
+        drop(db);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
     #[test]
     fn old_manifest_is_rejected_before_replay() {
         let old = seal_crc(b"DGM1".to_vec());

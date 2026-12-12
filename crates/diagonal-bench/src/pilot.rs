@@ -6,7 +6,6 @@ use std::error::Error;
 use diagonal_store::{Options, Store, Tx, Value};
 
 use crate::engine::BenchDir;
-use crate::paired::scan;
 
 const EXAMPLE: &str = include_str!("../data/warehouse.csv");
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
@@ -69,18 +68,11 @@ fn display(value: &Option<Value>) -> String {
         .map_or_else(|| "missing".into(), ToString::to_string)
 }
 
-/// Reading both directions with separate calls is safe here because this
-/// replay runs on one thread and finishes each batch before checking it.
 fn inspect(db: &Store, batch: u32, sites: &BTreeSet<&str>) -> Result<usize> {
     let mut pairs = 0;
     println!("Batch {batch}");
     for &name in sites {
-        let differences = db.diagonal(name)?;
-        if differences != scan(db, name)
-            || db.get(name, name)? != Some(Value::Int(differences.len() as i64))
-        {
-            return Err(format!("index check failed for {name} in batch {batch}").into());
-        }
+        let differences = db.verify_diagonal(name)?;
         println!("  {name}  {}", differences.len());
         for d in differences {
             // Each difference is visible at both endpoints. Print it once.

@@ -13,8 +13,10 @@
 //! cargo run --release -p diagonal-bench -- graph    # power-law graph as an entity x entity matrix
 //! cargo run --release -p diagonal-bench -- engine   # the real storage engine on scalar data
 //! cargo run --release -p diagonal-bench -- paired   # pair reconciliation under different placements
+//! cargo run --release -p diagonal-bench -- interchange # replay public hourly electricity reports
 //! cargo run --release -p diagonal-bench -- pilot    # replay warehouse statements and check the index
 //! cargo run --release -p diagonal-bench -- density  # paired read costs at different mismatch rates (CSV)
+//! cargo run --release -p diagonal-bench -- density --snapshot # compare the native and two-call scans
 //! cargo run --release -p diagonal-bench -- hot      # many writers on a few hot entities
 //! cargo run --release -p diagonal-bench -- placement # Phase 1f: does the diagonal earn its place?
 //! cargo run --release -p diagonal-bench -- --quick # smaller runs
@@ -26,6 +28,7 @@ mod engine;
 mod fault;
 mod graph;
 mod hot;
+mod interchange;
 mod paired;
 mod phase0d;
 mod pilot;
@@ -517,6 +520,10 @@ fn run_graph(scale: usize) {
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().is_some_and(|arg| arg == "interchange") {
+        interchange::run();
+        return;
+    }
     if args.first().is_some_and(|arg| arg == "pilot") {
         if let Err(e) = pilot::run(&args[1..]) {
             eprintln!("pilot: {e}");
@@ -527,7 +534,7 @@ fn main() {
     let has = |s: &str| args.iter().any(|a| a == s);
     let scale = if has("--quick") { 10 } else { 1 };
     if has("density") {
-        paired::density(scale);
+        paired::density(scale, has("--snapshot"));
         return;
     }
     let any_mode = has("sim")

@@ -9,7 +9,7 @@ use crate::engine::{disk_bytes, BenchDir};
 use crate::workload::{percentile, Rng};
 
 /// Sparse full outer join of a row and a column. Preserve one-sided values.
-pub(super) fn scan(db: &Store, name: &str) -> Vec<Difference> {
+fn scan(db: &Store, name: &str) -> Vec<Difference> {
     let mut row = db.row(name).map(|r| r.fields).unwrap_or_default();
     row.remove(name);
     let mut diffs = Vec::new();
@@ -193,10 +193,10 @@ fn density_store(
     open()
 }
 
-/// Compare two ways of reading the same paired store, plus a plain store
-/// with the same statements. Each timed read returns a sorted list of peers
-/// and both values. The separate row and column calls require a quiet store.
-pub fn density(scale: usize) {
+/// Keep the original three-way baseline reproducible. In snapshot mode
+/// time the native scan in place of the plain scan, retaining the latter
+/// as an independent check. No writers run during these comparisons.
+pub fn density(scale: usize, snapshot: bool) {
     let (runs, count, width, rounds) = if scale > 1 {
         (1, 4, 512_usize, 4)
     } else {
@@ -216,11 +216,19 @@ pub fn density(scale: usize) {
                 assert_eq!(expected.len(), k);
                 assert_eq!(scan(&paired, hub), expected);
                 assert_eq!(paired.diagonal(hub).unwrap(), expected);
+                if snapshot {
+                    assert_eq!(paired.scan_differences(hub).unwrap(), expected);
+                }
                 assert_eq!(paired.get(hub, hub).unwrap(), Some(Value::Int(k as i64)));
             }
 
             // Rotate the timing order so each query runs first once.
-            let mut queries = ["index", "paired_scan", "plain_scan"];
+            let control = if snapshot {
+                "snapshot_scan"
+            } else {
+                "plain_scan"
+            };
+            let mut queries = ["index", "paired_scan", control];
             queries.rotate_left(run - 1);
             let reads = count * rounds;
             for query in queries {
@@ -229,7 +237,9 @@ pub fn density(scale: usize) {
                     black_box(match query {
                         "index" => paired.diagonal(hub).unwrap(),
                         "paired_scan" => scan(&paired, hub),
-                        _ => scan(&plain, hub),
+                        "snapshot_scan" => paired.scan_differences(hub).unwrap(),
+                        "plain_scan" => scan(&plain, hub),
+                        _ => unreachable!(),
                     });
                 });
                 println!("{run},{count},{width},{k},{query},{reads},{p50:.2},{p99:.2}");
@@ -256,6 +266,7 @@ mod tests {
             assert!(previous.iter().all(|d| got.contains(d)));
             assert_eq!(got, scan(&plain, "A"));
             assert_eq!(got, scan(&paired, "A"));
+            assert_eq!(got, paired.scan_differences("A").unwrap());
             assert!(got
                 .iter()
                 .all(|d| d.values.forward == Some(0.into()) && d.values.reverse == Some(1.into())));
