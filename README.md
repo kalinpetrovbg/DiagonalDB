@@ -4,62 +4,55 @@
 
 # DiagonalDB
 
-**A database that knows when your data disagrees.**
+**Store both sides. Query the differences.**
 
-DiagonalDB is a new kind of database that builds **two-sided reconciliation**
-into the storage engine. Your row holds what you reported. Your column holds
-what your partners reported about you. **The diagonal counts how many
-partners need your attention.**
+DiagonalDB is a new kind of database with **two-sided reconciliation built in**.
+Your row records your side of each exchange. Your column shows the other
+side. The diagonal keeps a running count of unresolved pairs.
 
-Write either side first. One query finds missing replies and conflicting
-values. Each correction updates the report, both parties' counts and the
-index of differences in one transaction.
+One query tells you **who disagrees, who hasn't replied, and what each side
+reported**. As soon as the values match, the pair clears for both sides.
 
-Embed the Rust engine in your application or connect through MCP.
+In a [synthetic benchmark](#read-and-write-costs) with **8,192 partners**,
+the median time to retrieve both reported values for **all 82 mismatched
+pairs** was **32.70 µs**.
 
-[Try it](#try-it) · [Use cases](#when-it-fits) · [Real data](#electricity-interchange) · [Rust API](#rust-api) · [MCP](#mcp-server) · [Benchmarks](#read-and-write-costs)
-
-## Four database models, one logistics network
-
-| Database | Data model | A question an operator can ask |
-|---|---|---|
-| [PostgreSQL](https://www.postgresql.org/about/) | Relational tables | Which customer orders belong to this shipment? |
-| [Apache Cassandra](https://cassandra.apache.org/doc/latest/cassandra/architecture/overview.html) | Distributed wide-column storage | Which tracking events are stored under this shipment ID? |
-| [ClickHouse](https://clickhouse.com/docs/get-started/about/intro) | Column-oriented analytics | Which routes had the longest average delivery times last month? |
-| **DiagonalDB** | **Paired matrix with a computed diagonal** | **Which partners reported a different quantity, and who has yet to confirm?** |
+[Run the demo](#try-it) · [Explore use cases](#when-it-fits) · [Replay real data](#electricity-interchange) · [Embed in Rust](#rust-api) · [Connect via MCP](#mcp-server) · [See benchmarks](#read-and-write-costs)
 
 ## Try it
 
-London reports shipping **120 cases** to Paris. Paris records **118**.
-Paris also reports sending **70 cases** to Berlin, which has yet to reply.
-What should the operator in Paris check?
+**London reports 120 cases sent. Paris reports 118 received.** The Paris
+team is also waiting for Berlin to confirm a separate delivery of 70 cases.
 
-From the repository root, run the four-warehouse example with stable Rust and Cargo.
-
-```sh
-cargo run --locked -p diagonal-bench -- pilot
-```
-
-After the first batch, `db.diagonal("Paris")?` gives the operator two items.
+With `db.diagonal("Paris")?`, the team knows exactly who to call and why.
 
 | Partner | Paris reports | Partner reports | Next action |
 |---|---:|---:|---|
 | Berlin | 70 | Missing | Ask Berlin to confirm receipt. |
 | London | 118 | 120 | Check the two-case difference against the delivery record. |
 
-Paris corrects 118 to 120. That clears the discrepancy for **both** London
-and Paris. Berlin then confirms 70. The pilot uses a temporary directory.
-After each batch it reopens the store and checks the results. The expected
-sequence of unresolved pair counts is **2 → 1 → 0**.
+Paris corrects its count to 120. That single write clears the issue for
+both warehouses. When Berlin confirms 70, the list is empty.
 
-[Inspect the input CSV](crates/diagonal-bench/data/warehouse.csv) · [Replay your own reports](docs/first-steps.md#prepare-a-first-sample)
+Run the demo from the repository root with stable Rust and Cargo.
+Watch the count drop from **2** to **1** to **0**.
+
+```sh
+cargo run --locked -p diagonal-bench -- pilot
+```
+
+The demo uses a temporary directory, reopens the store after each batch
+and checks every result.
+
+[Inspect the input CSV](crates/diagonal-bench/data/warehouse.csv) · [Try your own reports](docs/first-steps.md#prepare-a-first-sample)
 
 ## Why the diagonal matters
 
-The same names appear on both axes. **Paris's row** holds its reports.
-**Paris's column** holds its partners' reports about Paris. The cell where
-they meet, **Paris × Paris**, counts the partners whose reports differ or
-are missing on one side. Each unresolved pair contributes one to each end.
+**Read the count in one lookup. Get the details in one query.**
+
+Paris appears on both axes. Where its row meets its column, the database
+keeps a running count of partners with conflicting or missing reports.
+Each unresolved pair counts once at each end.
 
 ![The diagonal counts for London, Paris, Berlin and Athens go from 1, 2, 1, 0 to all zeros after two updates.](docs/img/warehouse.svg)
 
@@ -70,24 +63,34 @@ are missing on one side. Each unresolved pair contributes one to each end.
 | Which partners need attention? | `db.diagonal("Paris")?` | Berlin and London, with missing values marked |
 | What did everyone report, including matches? | `db.row_and_column("London")?` | Berlin (40 / 40) and Paris (120 / 118) |
 
-The count is a point lookup. A sparse index tracks the partners to include
-in `diagonal`. Each paired query reads both sides at one snapshot, so a
-concurrent correction cannot split a pair across two versions.
+DiagonalDB updates the reports, counts and a sparse index of differences
+in a single transaction. Your application can call `diagonal()` as soon as
+a report arrives, without waiting for a batch comparison. Each paired
+query reads both sides at one snapshot, even during corrections.
+
+## Four database models, one logistics network
+
+| Database | Data model | A question an operator can ask |
+|---|---|---|
+| [PostgreSQL](https://www.postgresql.org/about/) | Relational tables | Which customer orders belong to this shipment? |
+| [Apache Cassandra](https://cassandra.apache.org/doc/latest/cassandra/architecture/overview.html) | Distributed wide-column storage | Which tracking events are stored under this shipment ID? |
+| [ClickHouse](https://clickhouse.com/docs/get-started/about/intro) | Column-oriented analytics | Which routes had the longest average delivery times last month? |
+| **DiagonalDB** | **Paired matrix with a computed diagonal** | **Which partners reported a different quantity, and who has yet to confirm?** |
 
 ## When it fits
 
-DiagonalDB works best when each side owns its report, most pairs agree and
-operators need an up-to-date list of exceptions throughout the day. In a
-[synthetic benchmark](#read-and-write-costs) with **8,192 partners**,
-one indexed query returned **all 82 discrepancies** with both values in
-**32.70 µs** at the median.
+If most partners agree, your team can spend its time on the few that need
+a decision. DiagonalDB keeps that list current as each side sends or
+corrects a report.
 
-| Application | Two reports about the same fact | What to investigate |
-|---|---|---|
-| Warehouse transfers | Cases dispatched and received for one shipment | Short delivery or missing receipt |
-| Electricity interchange | Two operators' measurements of the same hourly flow | Unequal readings after aligning the signs |
-| Intercompany balances | One company's receivable and its partner's payable for the same period and currency | A balance to review before closing the books |
-| Network monitoring | Link state observed at each end of a connection | Only one endpoint reports the link as up |
+| Application | What you can do with DiagonalDB |
+|---|---|
+| Warehouse transfers | Spot short deliveries and follow up on missing receipts before closing the day. |
+| Electricity interchange | Check where grid operators' measurements differ after aligning flow directions. |
+| Intercompany balances | Flag differences between one company's receivable and its partner's payable before closing the books. |
+| Network monitoring | Find connections marked as up at one end and down at the other. |
+
+### Choosing what to compare
 
 A matrix stores **one current scalar per side per pair**. Agree on the
 identifiers, units and period before writing. If two warehouses exchange
@@ -101,9 +104,12 @@ An operator still decides which report to correct.
 
 ## Electricity interchange
 
-The [EIA-930 replay](docs/phase2-reconciliation.md) uses **340 public reports**
-of electricity exchanged in one hour. Of 180 pairs, 108 agree, 52 have
-unequal measurements and 20 have a report from only one side.
+**Which of 180 pairs need a second look?** Run DiagonalDB against
+[340 public EIA-930 reports](docs/phase2-reconciliation.md) from a single
+hour of electricity exchange between grid operators.
+
+The replay finds **72 pairs to check**. In 52 cases the measurements
+differ, and in 20 there is only one report. The other 108 pairs agree.
 
 ```sh
 cargo run --release --locked -p diagonal-bench -- interchange
