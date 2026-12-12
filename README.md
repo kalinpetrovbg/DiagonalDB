@@ -1,177 +1,180 @@
 <div align="center">
-  <img src="diagonalDB-logo.svg" width="144" alt="DiagonalDB logo"/>
+  <img src="diagonalDB-logo.svg" width="128" alt="DiagonalDB logo"/>
 </div>
 
 # DiagonalDB
 
-[Paired matrices](docs/paired-matrix.md) · [Measurements](docs/paired-matrix.md#measurements) · [First steps](docs/first-steps.md)
+**A database that knows when your data disagrees.**
 
-**Which pairs disagree, and what did each side say?**
+DiagonalDB is an embedded Rust database prototype for **two-sided reconciliation**.
+It keeps each party's report of the same event. One query shows which
+partners disagree, which have yet to reply and what each side reported.
+The database maintains both parties' counts and the index of differences
+in the same transaction as the reports.
 
-DiagonalDB is an embedded Rust prototype for comparing independent statements
-about the same pair. A row is what someone reported. A column is what others
-reported about them. The database keeps a count of unresolved differences
-on the main diagonal.
+[Try it](#try-it) · [Use cases](#when-it-fits) · [Real data](#electricity-interchange) · [Rust API](#rust-api) · [MCP](#mcp-server) · [Benchmarks](#read-and-write-costs)
 
-## A meeting schedule
+## Try it
 
-Each person reports one meeting time per partner for the day. A dash means
-there is no statement.
+Sofia reports shipping **120 cases** to Varna. Varna records **118**.
+Varna also reports sending **70 cases** to Ruse, which has yet to reply.
+What should the operator in Varna check?
 
-| Reported by ↓ / about → | Ivan | Anna | Stefan |
-|---|---:|---:|---:|
-| **Ivan** | **1** | 14:00 | 09:00 |
-| **Anna** | 15:00 | **2** | 16:00 |
-| **Stefan** | 09:00 | — | **1** |
-
-Ivan and Stefan agree. Ivan and Anna give different times. Anna has also
-reported a meeting that Stefan has yet to confirm. The **2** at Anna–Anna
-counts both cases. When Ivan changes his time to 15:00, one commit changes
-his count to **0** and Anna's to **1**. Neither statement overwrites the other.
-
-Before that correction, the same data answers six questions about Anna.
-
-| Query | Result |
-|---|---|
-| `get("Anna", "Anna")` | Two unresolved pairs |
-| `mirror("Anna", "Ivan")` | Anna reported 15:00 and Ivan reported 14:00 |
-| `diagonal("Anna")` | Ivan with both times, and Stefan with 16:00 and a missing reply |
-| `row("Anna")` | Anna's reports about Ivan and Stefan, plus her count |
-| `column("Anna")` | Ivan's report about Anna and her count. Stefan has no entry yet. |
-| `row_and_column("Anna")` | All partners with Anna's report and their reply side by side, as of one commit boundary |
-
-The same pattern can compare quantities shipped and received between sites,
-or the link states reported by two network endpoints. It works best when
-the application frequently asks what still needs attention and most pairs
-agree. One matrix stores **one current statement per direction per pair**.
-
-## Try it with four warehouses
-
-Two reports disagree on the number of cases. Another report lacks a reply.
-Each warehouse can correct its own number without editing its partner's row.
-
-![Two reported issues among four warehouses disappear after two corrections](docs/img/warehouse.svg)
+From the repository root, run the four-warehouse example with stable Rust and Cargo.
 
 ```sh
 cargo run --locked -p diagonal-bench -- pilot
 ```
 
-The [sample](crates/diagonal-bench/data/warehouse.csv) runs in a fresh temporary
-directory. After each batch the pilot seals the store, reopens it and checks
-the index against a full comparison. The expected unresolved pair counts
-are **2 → 1 → 0**. [Replay your own reports](docs/first-steps.md).
+After the first batch, `db.diagonal("Varna")?` gives the operator two items.
 
-## Reconcile a published hour of electricity flows
+| Partner | Varna reports | Partner reports | Next action |
+|---|---:|---:|---|
+| Ruse | 70 | Missing | Ask Ruse to confirm receipt. |
+| Sofia | 118 | 120 | Check the two-case difference against the delivery record. |
+
+Varna corrects 118 to 120. That clears the discrepancy for **both** Sofia
+and Varna. Ruse then confirms 70. The pilot uses a temporary directory.
+After each batch it reopens the store and checks the results. The expected
+sequence of unresolved pair counts is **2 → 1 → 0**.
+
+[Inspect the input CSV](crates/diagonal-bench/data/warehouse.csv) · [Replay your own reports](docs/first-steps.md#prepare-a-first-sample)
+
+## Why the diagonal matters
+
+The same names appear on both axes. **Varna's row** holds its reports.
+**Varna's column** holds its partners' reports about Varna. The cell where
+they meet, **Varna × Varna**, counts the partners whose reports differ or
+are missing on one side. Each unresolved pair contributes one to each end.
+
+![The diagonal counts for Sofia, Varna, Ruse and Burgas go from 1, 2, 1, 0 to all zeros after two updates.](docs/img/warehouse.svg)
+
+| Question | Rust query | Result before corrections |
+|---|---|---|
+| How many partners need attention? | `db.get("Varna", "Varna")?` | 2 |
+| What did each side report? | `db.mirror("Varna", "Sofia")?` | 118 and 120 |
+| Which partners need attention? | `db.diagonal("Varna")?` | Ruse and Sofia, with missing values marked |
+| What did everyone report, including matches? | `db.row_and_column("Sofia")?` | Ruse (40 / 40) and Varna (120 / 118) |
+
+The count is a point lookup. A sparse index tracks the partners to include
+in `diagonal`. Each paired query reads both sides at one snapshot, so a
+concurrent correction cannot split a pair across two versions.
+
+## When it fits
+
+Consider DiagonalDB when each side owns its report, most pairs agree and
+your application frequently needs a list of exceptions. For an occasional
+comparison of records already in SQL, a query against those tables may
+be enough.
+
+| Application | Two reports about the same fact | What to investigate |
+|---|---|---|
+| Warehouse transfers | Cases dispatched and received for one shipment | Short delivery or missing receipt |
+| Electricity interchange | Two operators' measurements of the same hourly flow | Unequal readings after aligning the signs |
+| Intercompany balances | One company's receivable and its partner's payable for the same period and currency | A balance to review before closing the books |
+| Network monitoring | Link state observed at each end of a connection | Only one endpoint reports the link as up |
+
+A matrix stores **one current scalar per side per pair**. Agree on the
+identifiers, units and period before writing. If two warehouses exchange
+several shipments a day, comparing daily totals can hide an error on an
+individual shipment. Keep the delivery records if you need that detail.
+
+Comparison is exact and type-sensitive. A stored null differs from an absent
+report. If neither side reports, the database has no evidence of a transfer.
+Your application supplies any expected schedule, tolerances and audit history.
+An operator still decides which report to correct.
+
+## Electricity interchange
+
+The [EIA-930 replay](docs/phase2-reconciliation.md) uses **340 public reports**
+of electricity exchanged in one hour. Of 180 pairs, 108 agree, 52 have
+unequal measurements and 20 have a report from only one side.
 
 ```sh
 cargo run --release --locked -p diagonal-bench -- interchange
 ```
 
-The [EIA-930 replay](docs/phase2-reconciliation.md) checks 340 signed reports
-from one hour. Of 180 pairs, 108 agree, 52 report different flows and 20
-have only one report in this sample. The command checks every pair against
-an independent map in three submission orders. A separate simulation tests
-a late report, a duplicate and a correction. Both runs work offline.
+In the [sample](crates/diagonal-bench/data/interchange.csv), `P049` has four
+partners and a diagonal count of **2**. The two cases call for different checks.
+
+- **Check the readings.** After aligning flow directions, `P049` and `P070`
+  report 910 and 916 MWh, a difference of 6 MWh.
+- **Check reporting coverage.** `P049` reports 929 MWh for `P010`. There
+  are no reports from `P010` for any partner in this hour. First establish
+  whether the dataset should include its side of the exchange.
+
+The offline replay checks every pair against an independent map in three
+submission orders. A separate simulation adds a late report, a duplicate
+and a correction. The published sample contains no edit history.
 
 ## Rust API
+
+In a Rust binary project next to a checkout named `DiagonalDB`, add
+`diagonal-store` to the dependencies in `Cargo.toml`.
+
+```toml
+[dependencies]
+diagonal-store = { path = "../DiagonalDB/crates/diagonal-store" }
+```
+
+Put this example in `src/main.rs` and run `cargo run` from that project.
+It uses the three reports involving Varna. Start with a fresh data directory.
 
 ```rust
 use diagonal_store::{Options, Store, Tx, Value};
 
 fn main() -> diagonal_store::Result<()> {
-    let db = Store::open_paired("meetings-day-1", Options::default())?;
-    let mut tx = Tx::new();
-    tx.set("Ivan", "Anna", "14:00")
-        .set("Anna", "Ivan", "15:00")
-        .set("Ivan", "Stefan", "09:00")
-        .set("Stefan", "Ivan", "09:00")
-        .set("Anna", "Stefan", "16:00");
-    db.commit(tx)?;
+    let db = Store::open_paired("warehouse-day-1", Options::default())?;
+    let mut reports = Tx::new();
+    reports.set("Sofia", "Varna", 120)
+        .set("Varna", "Sofia", 118)
+        .set("Varna", "Ruse", 70);
+    db.commit(reports)?;
 
-    assert_eq!(db.get("Anna", "Anna")?, Some(Value::Int(2)));
-    let pairs = db.row_and_column("Anna")?;
-    assert_eq!(pairs["Stefan"].reverse, None);
-    for d in db.diagonal("Anna")? {
+    assert_eq!(db.get("Varna", "Varna")?, Some(Value::Int(2)));
+    for d in db.diagonal("Varna")? {
         println!("{}  {:?} / {:?}", d.peer, d.values.forward, d.values.reverse);
     }
 
-    let mut fix = Tx::new();
-    fix.set("Ivan", "Anna", "15:00");
-    db.commit(fix)?;
-    assert_eq!(db.get("Ivan", "Ivan")?, Some(Value::Int(0)));
-    assert_eq!(db.diagonal("Anna")?[0].peer, "Stefan");
+    let mut correction = Tx::new();
+    correction.set("Varna", "Sofia", 120);
+    db.commit(correction)?;
+
+    assert_eq!(db.get("Sofia", "Sofia")?, Some(Value::Int(0)));
+    let remaining = db.diagonal("Varna")?;
+    assert_eq!(remaining.len(), 1);
+    assert_eq!(remaining[0].peer, "Ruse");
+    assert_eq!(remaining[0].values.reverse, None);
     Ok(())
 }
 ```
 
-`mirror(a, b)` reads both directions at one snapshot. `row_and_column(a)`
-does the same for every peer, including agreements. `diagonal(a)` lists
-only unequal or one-sided statements via the index. `scan_differences(a)`
-computes that list from the base cells. `verify_diagonal(a)` checks the
-count and index against a scan at the same snapshot.
-The store maintains the counters and the peer index in the same commit
-as the original edits. The application decides which statement to correct.
+`scan_differences(name)` recomputes the list from the row and column.
+`verify_diagonal(name)` checks the stored count and index against a scan
+at the same snapshot. See the [storage API](docs/phase1-engine.md#names-and-cells)
+for transactions, plain tables and aggregation.
 
-`Store::open` provides a plain sparse table with independent axes and a
-writable diagonal. Both modes use literal names and scalar cells. A stored
-null differs from an absent cell.
+## MCP server
 
-**Format change.** Use a fresh directory. Version `DGM2` rejects older
-`DGM1` stores. Read existing data with the version that created it. This
-prototype has no automatic migration.
-
-## Why the diagonal matters
-
-The logical diagonal makes the discrepancy count a point lookup. A sparse
-index records which partners disagree. Listing those partners avoids
-rebuilding a full row and column on each request. Keeping that index costs
-extra writes and space, especially when many pairs disagree.
-
-The physical layout is a separate choice. By default `(r + c) mod N` puts
-`(a, b)` and `(b, a)` on one lane and spreads consecutive partners across
-lanes. A symmetric hash can also keep both directions together. The
-[benchmark and its controls](docs/paired-matrix.md) separate the effects of
-placement and indexing.
-
-## Where the index pays off
-
-![Times and sealed sizes for two different levels of disagreement](docs/img/paired-costs.svg)
-
-With 82 differences among 8,192 partners, indexed reads took 32.70 µs and
-the plain scan took 2,681.19 µs. Single-cell commits rose from 2.50 to
-4.50 µs. The plain scan won when all pairs differed. These are medians
-from a synthetic workload comparing two paths in DiagonalDB. The
-[density experiment](docs/paired-matrix.md#when-does-a-scan-win) includes
-eight points between full agreement and full disagreement. A
-[second experiment](docs/phase2-reconciliation.md#read-costs) measures
-the single-snapshot scan on the same paired store as the index.
-
-## Run locally
-
-The Rust workspace uses only local crates and the standard library.
+Start the Model Context Protocol server from the repository root.
 
 ```sh
-cargo test --locked --workspace
-cargo run --release --locked -p diagonal-bench -- paired --quick
-cargo run --release --locked -p diagonal-mcp -- --data meetings-mcp
+cargo run --release --locked -p diagonal-mcp -- --data warehouse-mcp
 ```
 
-The last command starts the MCP server over standard input and output.
-It accepts one JSON-RPC message per line. For example, send these two
-messages to record a pair and inspect the difference.
+Send one JSON-RPC message per line over standard input. In a fresh store,
+the second call returns Ruse and Sofia with the two sets of reports above.
 
 ```jsonl
-{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"write","arguments":{"ops":[{"op":"set","row":"Ivan","column":"Anna","value":"14:00"},{"op":"set","row":"Anna","column":"Ivan","value":"15:00"}]}}}
-{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"diagonal","arguments":{"row":"Anna"}}}
+{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"write","arguments":{"ops":[{"op":"set","row":"Sofia","column":"Varna","value":120},{"op":"set","row":"Varna","column":"Sofia","value":118},{"op":"set","row":"Varna","column":"Ruse","value":70}]}}}
+{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"diagonal","arguments":{"row":"Varna"}}}
 ```
 
 Both modes offer `get`, `row`, `column`, `write`, `aggregate` and `stats`.
-Paired mode is the default. It adds `mirror`, `row_and_column` and
-`diagonal`. Set `method` on `diagonal` to `index` (default), `scan` or
-`verify`. Both peer lists accept `limit` (default 100). The limit truncates
-the reply and leaves the total count intact. See the
-[tool schemas](crates/diagonal-mcp/src/tools.json). Pass `--plain` for a
-plain table and use distinct directories for the two modes.
+Paired mode is the default and adds `mirror`, `row_and_column` and
+`diagonal`. The `diagonal` method can be `index` (default), `scan` or
+`verify`. Both peer lists accept `limit` (default 100), which truncates the
+reply while preserving the total count. See the [tool schemas](crates/diagonal-mcp/src/tools.json).
 
 ### Docker
 
@@ -180,11 +183,53 @@ docker build -t diagonaldb-mcp .
 docker run -i --rm -v diagonaldb-paired:/data diagonaldb-mcp
 ```
 
-## Design notes
+## Read and write costs
+
+Maintaining the counts and index saves work when listing a few differences
+repeatedly. It also costs extra writes and storage.
+
+![Indexed and plain reads, writes and sealed sizes at two levels of disagreement](docs/img/paired-costs.svg)
+
+In a [synthetic benchmark](docs/paired-matrix.md#measurements) with 82
+differences among 8,192 partners, the indexed list took 32.70 µs at the
+median. Joining a plain row and column took 2,681.19 µs. Median single-cell
+commit time rose from 2.50 to 4.50 µs. When every pair differed, the plain
+scan was faster.
+
+A [second experiment](docs/phase2-reconciliation.md#read-costs) compared
+the index and a single-snapshot scan on the same paired store. The index
+led at 50% disagreement and the scan led at 75%. The results at 90% were
+close. The caller chooses the method.
+
+These timings compare DiagonalDB read paths. The
+[SQLite control](docs/paired-matrix.md#baseline-trial-design) uses a
+different client and durability settings. The results establish no general
+speed advantage over SQL databases.
+
+Physical placement is a separate choice. By default, `(row ID + column ID) mod N`
+places both reports on the same storage lane among `N` lanes. The
+[placement tests](docs/paired-matrix.md#measurements) found no consistent
+winner among diagonal placement, row placement and symmetric hashing.
+
+## Development and storage
+
+The Rust workspace uses local crates and the standard library.
+
+```sh
+cargo test --locked --workspace
+cargo run --release --locked -p diagonal-bench -- paired --quick
+cargo run --release --locked -p diagonal-bench -- density --snapshot --quick
+```
+
+Use one process per directory. `Store::open` and the MCP flag `--plain`
+select a plain sparse table with separate axes and a writable diagonal.
+Keep plain and paired stores in separate directories. The current `DGM2`
+format rejects `DGM1` stores. Use the original reader for older data.
+There is no automatic migration.
 
 - [Pilot, acceptance checks and next experiments](docs/first-steps.md)
-- [Electricity interchange replay and single-snapshot reads](docs/phase2-reconciliation.md)
 - [Pair semantics, measured costs and SQLite control](docs/paired-matrix.md)
+- [Electricity replay and single-snapshot reads](docs/phase2-reconciliation.md)
 - [Sparse storage, concurrency and recovery](docs/phase1-engine.md)
 - [Diagonal and banded placement experiments](docs/diagonal-storage.md)
 - [Independent lane simulator](docs/phase1f-placement.md)
