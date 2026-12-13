@@ -24,8 +24,9 @@ outcomes. It distinguishes open tasks from affected peers.
 
 The embedded Rust API and a loopback server support agent contracts.
 [Agent subscriptions](docs/agent-contracts.md#follow-one-agents-changes)
-can resume after a disconnect. A2A and agent operations in MCP and the
-Python and Node.js clients remain on the roadmap. See the [AI Agents-First roadmap](ROADMAP.md#phase-3a-ai-agents-first-reconciliation-engine)
+can resume after a disconnect. [Python, Node.js and MCP clients](docs/agent-adapters.md)
+can delegate and reconcile contracts. A Node.js adapter imports typed
+outcomes from A2A 0.3.0 tasks. See the [AI Agents-First roadmap](ROADMAP.md#phase-3a-ai-agents-first-reconciliation-engine)
 for acceptance tests and the competitive validation gate.
 
 [Agent use case](#the-agent-to-agent-use-case) · [Run the demo](#try-it) · [Track deliveries](#when-the-totals-agree) · [Explore use cases](#when-it-fits) · [Replay real data](#electricity-interchange) · [Embed in Rust](#rust-api) · [Start with Docker](#local-server) · [Connect via MCP](#mcp-server) · [See benchmarks](#read-and-write-costs) · [Roadmap](ROADMAP.md)
@@ -55,18 +56,14 @@ cargo run --locked -p diagonal-store --example agents
 Pending work stays off the diagonal until a deadline passes. An explicit
 failure appears as soon as the executor reports it.
 
-The **proposed Python API** below is still under development.
+Run the [two-process agent demo](docs/agent-adapters.md#run-the-two-process-check)
+with Python 3.10+, Node.js 20+ and Rust. A sales agent disconnects after
+delegating a request for 100 units. Inventory reports 98. Sales recovers
+the discrepancy after reconnecting and sees the later correction.
 
-```python
-db.expect(
-    source="finance-agent", target="accounting-agent",
-    task_id="invoice-123", result="posted"
-)
-db.report(
-    source="accounting-agent", target="finance-agent",
-    task_id="invoice-123", result="failed"
-)
-conflicts = db.diagonal("finance-agent")
+```sh
+cargo build --locked -p diagonal-server
+python -B drivers/check_agents.py
 ```
 
 The goal is to centralize deterministic reconciliation in the database
@@ -281,9 +278,9 @@ and uses an unencrypted connection. Keep it on a trusted machine.
 
 ## MCP server
 
-The existing MCP server exposes the base matrix operations. It does not
-currently expose the agent contract model, agent authorization,
-or remote change subscriptions. Those are roadmap deliverables.
+Use the [agent MCP adapter](docs/agent-adapters.md#mcp-tools) for
+authenticated contracts and notifications. The original Rust server
+below exposes the base matrix operations.
 
 Start the Model Context Protocol server from the repository root.
 

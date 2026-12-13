@@ -54,15 +54,17 @@ async function* lines(socket) {
   }
 }
 
-export class Client {
+export class Session {
+  #identity;
   #key;
   #options;
   #socket;
   #lines;
   #pending = false;
 
-  constructor(site, key, { host = '127.0.0.1', port = 7654, timeout = 10000 } = {}) {
+  constructor(site, key, { host = '127.0.0.1', port = 7654, timeout = 10000 } = {}, tenant) {
     this.site = name(site);
+    this.#identity = tenant === undefined ? [this.site] : [name(tenant), this.site];
     if (typeof key !== 'string' || !/^[a-fA-F0-9]{64}$/.test(key)) {
       throw new TypeError('Invalid key');
     }
@@ -81,7 +83,7 @@ export class Client {
     try {
       await once(socket, 'connect');
       this.#lines = lines(socket);
-      await this.#call(['AUTH', name(this.site), this.#key]);
+      await this.exchange(['AUTH', ...this.#identity, this.#key]);
       return this;
     } catch (error) {
       this.close();
@@ -101,7 +103,7 @@ export class Client {
     return value;
   }
 
-  async #call(fields, at) {
+  async exchange(fields, at) {
     if (at !== undefined) fields.push('AT', integer(at, 0n, 2n ** 64n - 1n));
     if (this.#pending) throw new Error('A command is pending');
     if (!this.#socket || this.#socket.destroyed) throw new Error('Call connect() first');
@@ -120,11 +122,7 @@ export class Client {
       }
       const rows = [];
       for (let i = 0; i < count; ++i) {
-        const row = await this.#line();
-        if (row.length !== 7) throw new Error('Malformed DiagonalDB row');
-        const [rev, period, id, sender, receiver, sent, received] = row;
-        rows.push({ revision: BigInt(rev), period, id, sender, receiver,
-          sent: decode(sent), received: decode(received) });
+        rows.push(await this.#line());
       }
       return { revision, partners, rows };
     } catch (error) {
@@ -133,6 +131,19 @@ export class Client {
     } finally {
       this.#pending = false;
     }
+  }
+
+}
+
+export class Client extends Session {
+  async #call(fields, at) {
+    const { revision, partners, rows } = await this.exchange(fields, at);
+    return { revision, partners, rows: rows.map(row => {
+      if (row.length !== 7) throw new Error('Malformed DiagonalDB row');
+      const [rev, period, id, sender, receiver, sent, received] = row;
+      return { revision: BigInt(rev), period, id, sender, receiver,
+        sent: decode(sent), received: decode(received) };
+    }) };
   }
 
   async report(period, id, sender, receiver, value) {

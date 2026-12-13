@@ -1,0 +1,39 @@
+[
+  {
+    "kind": "task",
+    "id": "issue-456",
+    "contextId": "orders",
+    "status": {
+      "state": "working"
+    }
+  },
+  {
+    "kind": "task",
+    "id": "issue-456",
+    "contextId": "orders",
+    "status": {
+      "state": "completed"
+    },
+    "artifacts": [
+      {
+        "artifactId": "count",
+        "parts": [
+          {
+            "kind": "data",
+            "data": {
+              "outcome": "i:98"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "kind": "task",
+    "id": "issue-457",
+    "contextId": "orders",
+    "status": {
+      "state": "failed"
+    }
+  }
+]
