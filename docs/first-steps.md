@@ -111,9 +111,10 @@ python docs/check_pressure.py --check
 python docs/check_sync.py --check
 python docs/check_groups.py --check
 python docs/check_capacity.py --check
+python docs/check_operator.py --check
 ```
 
-The final seven commands use Python 3.10+ and the standard library. The quick
+The final eight commands use Python 3.10+ and the standard library. The quick
 runs check correctness on small inputs. Use the [full protocol](paired-matrix.md#reproduce-the-measurements)
 for timing. The committed [baseline](data/paired.csv), [density](data/density.csv)
 and [single-snapshot](data/snapshot-density.csv) files are historical

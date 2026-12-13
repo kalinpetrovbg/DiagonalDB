@@ -1,19 +1,19 @@
 # DiagonalDB roadmap
 
 **Which exchanges need attention, and what did each side report?**
-DiagonalDB answers this in one query for
-[one current report per side](README.md#why-the-diagonal-matters). The next
-goal is to answer the same question across repeated deliveries, late
-reports and corrections while the database maintains the list of differences.
+The [exchange book](docs/exchanges.md) answers this across repeated
+deliveries, late reports and corrections. The
+[operator comparison](docs/operator-workflow.md) checks those lists
+against PostgreSQL and ClickHouse for one public electricity sample.
 
-**[Step 15](#15-compare-complete-workflows-with-postgresql-and-clickhouse)
-comes next.** Compare an operator's full reconciliation workflow with
-PostgreSQL and ClickHouse using the same electricity reports.
+**[Step 17](#phase-3-a-public-release) comes next.** Let two authenticated
+clients submit opposite reports to one server and check both lists again
+after restarting it.
 
 | Phase | Steps | Status | What we want to learn |
 |---|---|---|---|
 | [1. Performance and reliability](#phase-1-performance-and-reliability) | 1–11 | Initial measurements complete | How much traffic can one machine handle, and what survives a crash? |
-| [2. Two-sided reconciliation](#phase-2-two-sided-reconciliation) | 12–16 | 12–14 complete, 15 next | When does a computed diagonal save work for a real application? |
+| [2. Two-sided reconciliation](#phase-2-two-sided-reconciliation) | 12–16 | Complete for the first workflow | When does a computed diagonal save work for a real application? |
 | [3. A public release](#phase-3-a-public-release) | 17–22 | Proposed for v1.0 | Can a team deploy and use DiagonalDB from its own application? |
 | [4. Distributed storage](#phase-4-distributed-storage) | 23–26 | Longer term | Can we preserve the same answers across nodes and failures? |
 
@@ -61,7 +61,7 @@ write and maintenance. Power loss remains a separate test.
 
 ### 11. Establish single-machine capacity
 
-The [capacity study](docs/capacity.md) verified up to 20 million live
+The [capacity study](docs/capacity.md) verified up to 40 million live
 reports after reopening. The current row index and in-memory values
 require at least 40 GB for a billion reports. Testing that scale remains
 open pending a larger machine or a change to how the engine loads tiles.
@@ -103,23 +103,18 @@ Paris reader, a restart and an overflowing queue. All revisions are retained.
 
 ### 15. Compare complete workflows with PostgreSQL and ClickHouse
 
-Choose a workload and success criterion before the comparison. Replay
-the same business scenario in all three systems. Start with the
-[public electricity reports](docs/phase2-reconciliation.md#published-reports)
-and label simulated late reports and corrections separately. Check answers
-first. Publish the schemas, queries, indexes, client costs, durability and
-visibility guarantees.
-Measure time from a report arriving to an operator seeing the correct
-list, along with write cost, storage and application code needed.
+**Complete.** The [workflow comparison](docs/operator-workflow.md)
+fixed a 100 ms p99 target before measurement. All 4,608 lists matched.
+DiagonalDB and PostgreSQL met the target. ClickHouse exceeded it with
+synchronous single-report inserts.
 
 ### 16. Establish where DiagonalDB earns its place
 
-Evaluate the results against the criterion from step 15. For example, can
-one query return the complete list within the operator's latency budget
-without an application maintaining a second table of differences? Publish
-a reproducible example, the trade-offs and the cases where another system
-works better. If no meaningful advantage holds up, revisit the use case
-before expanding the product.
+**Complete for the tested workload.** All three systems answer in one
+read. The [decision](docs/operator-workflow.md#when-the-diagonal-helps)
+is to focus on clients that need the same discrepancy rules and revision
+history. PostgreSQL remains a good choice for this workload. No general
+speed advantage was established.
 
 ## Phase 3. A public release
 

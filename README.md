@@ -262,6 +262,16 @@ placement led with two writers accessing every eighth position on eight
 lanes. Pair hashing led with four. All three layouts maintain the same
 diagonal counts and list of differences.
 
+### From a report to the operator's list
+
+In [nine replays of a public electricity sample](docs/operator-workflow.md),
+all three databases returned every expected list. The median of three p99
+times from report submission to receipt of the complete list was **12.57 ms**
+for DiagonalDB, **13.49 ms** for PostgreSQL and **181.54 ms** for ClickHouse.
+PostgreSQL had the lowest median cycle time. Client costs and write
+guarantees differed. DiagonalDB handles the comparison inside the exchange
+book, so each client can ask for its list without writing reconciliation SQL.
+
 ### Concurrent updates
 
 **Four writers reached a median of 325,101 commits per second** while
@@ -286,10 +296,10 @@ writer waited for its own record to reach the synchronized log.
 
 ### Single-machine capacity
 
-The [capacity test](docs/capacity.md) loaded **20 million live reports**
+The [capacity test](docs/capacity.md) loaded **40 million live reports**
 in batches of 1,000, edited eight existing pairs and checked every value
 after reopening the store. On the test VM the sealed store reopened in
-1.64 seconds with a warm operating system cache.
+3.13 seconds with a warm operating system cache.
 
 ## Development and storage
 
