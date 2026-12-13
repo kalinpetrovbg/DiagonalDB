@@ -10,7 +10,7 @@ use std::fs::{self, File};
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
 #[derive(Clone, Eq, PartialEq, Ord, PartialOrd)]
@@ -33,6 +33,7 @@ const USAGE: &str =
 struct Server {
     keys: Keys,
     book: Mutex<Backend>,
+    changed: Condvar,
     _lock: File,
 }
 
@@ -98,6 +99,27 @@ fn receive(reader: &mut impl BufRead) -> io::Result<Option<String>> {
     Ok(Some(String::from_utf8(bytes).unwrap()))
 }
 
+fn dispatch(server: &Server, principal: &Principal, line: &str) -> Result<String, &'static str> {
+    if let Principal::Agent(who) = principal {
+        if line.split_ascii_whitespace().next() == Some("WATCH") {
+            return agents::watch(server, who, line);
+        }
+    }
+    let mut book = server.book.lock().map_err(|_| "STORAGE")?;
+    match (&mut *book, principal) {
+        (Backend::Deliveries(db), Principal::Site(site)) => query::execute(db, site, line),
+        (Backend::Agents(db), Principal::Agent(who)) => {
+            let before = db.revision(who);
+            let result = agents::execute(db, who, line);
+            if before != db.revision(who) {
+                server.changed.notify_all();
+            }
+            result
+        }
+        _ => Err("AUTH"),
+    }
+}
+
 fn serve(server: &Server, mut stream: TcpStream) -> io::Result<()> {
     stream.set_read_timeout(Some(Duration::from_secs(10)))?;
     stream.set_write_timeout(Some(Duration::from_secs(10)))?;
@@ -110,15 +132,7 @@ fn serve(server: &Server, mut stream: TcpStream) -> io::Result<()> {
     stream.write_all(b"OK 0 0 0\n")?;
     stream.set_read_timeout(Some(Duration::from_secs(60)))?;
     while let Some(line) = receive(&mut input)? {
-        // Release the book before sending anything to a possibly slow peer.
-        let result = match server.book.lock() {
-            Ok(mut book) => match (&mut *book, principal) {
-                (Backend::Deliveries(db), Principal::Site(site)) => query::execute(db, site, &line),
-                (Backend::Agents(db), Principal::Agent(who)) => agents::execute(db, who, &line),
-                _ => Err("AUTH"),
-            },
-            Err(_) => Err("STORAGE"),
-        };
+        let result = dispatch(server, principal, &line);
         match result {
             Ok(response) => stream.write_all(response.as_bytes())?,
             Err(kind) => writeln!(stream, "ERR {kind}")?,
@@ -166,6 +180,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         } else {
             Backend::Deliveries(Box::new(ExchangeBook::open(data)?))
         }),
+        changed: Condvar::new(),
         _lock: lock,
     });
     let listener = TcpListener::bind(addr)?;

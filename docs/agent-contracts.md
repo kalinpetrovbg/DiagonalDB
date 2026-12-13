@@ -141,6 +141,64 @@ An expired task created now becomes overdue on the next such check. Idle
 connections have no background timer. An eventual first report replaces
 the overdue state with the result of the comparison.
 
+## Follow one agent's changes
+
+A session can wait for changes to its own diagonal over TCP. Read
+`DIAGONAL` first and store the list with its snapshot revision. Then
+send `WATCH tenant/agent/revision wait_ms` on the same connection or
+a new one authenticated as that principal. Wait times range from 0
+(immediate replay) through 10,000 milliseconds. No commands share the
+connection while that request is waiting.
+
+For the finance example above, a reader starting at revision 3 can
+recover both the failure and its resolution after reconnecting.
+
+```text
+> WATCH demo/finance/3 0
+< OK 5 2 0
+< OPENED 4 invoice-123 finance accounting s:posted FAILED - exact-v1 MISMATCHED FAILED
+< RESOLVED 5 invoice-123 finance accounting s:posted s:posted - exact-v1 RESOLVED -
+> WATCH demo/finance/5 1000
+< OK 5 0 0
+```
+
+The header supplies a tenant snapshot revision and the number of events.
+Its last field is reserved and zero. Each row begins with a transition
+followed by a complete contract row. Revisions can skip unrelated changes.
+A timeout returns the latest revision and zero events.
+
+| Event | Consumer action |
+|---|---|
+| `OPENED` | Insert a newly mismatched contract. |
+| `CHANGED` | Replace a still-open contract, including an overdue task that now has an incompatible report. |
+| `OVERDUE` | Insert the task that missed its deadline. |
+| `RESOLVED` | Remove a formerly open task. The row distinguishes agreement from withdrawal. |
+
+A consumer should apply each row by contract ID in ascending order.
+Save the header revision with the updated view **after the full batch**.
+After a partial reply, reconnect with the last saved cursor. Delivery
+is at least once within the replay window. Deduplicate using the
+tenant, agent and event revision. Any external action needs its own
+idempotency mechanism. This protocol cannot guarantee a single execution
+of an external action.
+
+The [replay window](../crates/diagonal-store/src/agents/feed.rs) retains
+at most 64 events per receiving agent, independent of the number of
+listeners. Reopening rebuilds the same window from the journal. A cursor
+at the last evicted revision can still read every subsequent event.
+Older cursors and revisions beyond the current tenant history return
+`ERR RESYNC`. Replace the entire view from `DIAGONAL` and resume at its
+revision. A cursor belonging to a different tenant or agent returns
+`ERR CURSOR`. Discard saved cursors if the underlying book is replaced.
+
+Waiting releases the book lock. A commit wakes waiting requests. A
+waiting subscription also checks deadlines at least once per second
+while the server is available to run it. A disconnected waiter can
+occupy its connection slot until the bounded wait ends. Slow readers
+cannot block commits on socket output. The connection cap and reply
+timeouts still apply. The limit on event buffers does not limit the
+size of the persistent journal or the idempotency map.
+
 ## Storage and evidence
 
 The [agent book](../crates/diagonal-store/src/agents.rs) uses a separate

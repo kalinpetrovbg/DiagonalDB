@@ -23,8 +23,9 @@ uses this invariant for typed contracts, acknowledgements and reported
 outcomes. It distinguishes open tasks from affected peers.
 
 The embedded Rust API and a loopback server support agent contracts.
-Agent subscriptions, A2A and agent operations in MCP and the Python
-and Node.js clients remain on the roadmap. See the [AI Agents-First roadmap](ROADMAP.md#phase-3a-ai-agents-first-reconciliation-engine)
+[Agent subscriptions](docs/agent-contracts.md#follow-one-agents-changes)
+can resume after a disconnect. A2A and agent operations in MCP and the
+Python and Node.js clients remain on the roadmap. See the [AI Agents-First roadmap](ROADMAP.md#phase-3a-ai-agents-first-reconciliation-engine)
 for acceptance tests and the competitive validation gate.
 
 [Agent use case](#the-agent-to-agent-use-case) · [Run the demo](#try-it) · [Track deliveries](#when-the-totals-agree) · [Explore use cases](#when-it-fits) · [Replay real data](#electricity-interchange) · [Embed in Rust](#rust-api) · [Start with Docker](#local-server) · [Connect via MCP](#mcp-server) · [See benchmarks](#read-and-write-costs) · [Roadmap](ROADMAP.md)

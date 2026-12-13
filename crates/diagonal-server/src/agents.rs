@@ -1,6 +1,9 @@
 //! Local, tenant-scoped agent commands. The principal comes from AUTH only.
+use super::{Backend, Server};
+use diagonal_store::agents::Kind;
 use diagonal_store::agents::{Action, AgentBook, Contract, Identity, Reason, Result, Status};
 use std::fmt::Write;
+use std::time::{Duration, Instant};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 fn row(body: &mut String, c: &Contract) -> Result<()> {
@@ -40,12 +43,7 @@ pub fn execute(book: &mut AgentBook, who: &Identity, line: &str) -> Result<Strin
     let parts: Vec<_> = line.split_ascii_whitespace().collect();
     let mut body = String::new();
     if parts != ["REGISTER"] {
-        book.resolve(who, who.agent())?;
-        let now = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_err(|_| "CLOCK")?
-            .as_secs();
-        book.advance(who.tenant(), now)?;
+        clock(book, who)?;
     }
     let (rev, n, peers) = match parts.as_slice() {
         ["REGISTER"] => {
@@ -81,4 +79,67 @@ pub fn execute(book: &mut AgentBook, who: &Identity, line: &str) -> Result<Strin
         _ => return Err("SYNTAX"),
     };
     Ok(format!("OK {rev} {n} {peers}\n{body}"))
+}
+
+fn clock(book: &mut AgentBook, who: &Identity) -> Result<()> {
+    book.resolve(who, who.agent())?;
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_err(|_| "CLOCK")?
+        .as_secs();
+    book.advance(who.tenant(), now)
+}
+
+/// Check the replay window and enter the wait under the same mutex used
+/// by commits. The condition variable releases it during the wait.
+pub(super) fn watch(server: &Server, who: &Identity, line: &str) -> Result<String> {
+    let parts: Vec<_> = line.split_ascii_whitespace().collect();
+    let ["WATCH", cursor, ms] = parts.as_slice() else {
+        return Err("SYNTAX");
+    };
+    let prefix = format!("{}/{}/", who.tenant(), who.agent());
+    let after: u64 = cursor
+        .strip_prefix(&prefix)
+        .ok_or("CURSOR")?
+        .parse()
+        .map_err(|_| "CURSOR")?;
+    let ms: u64 = ms.parse().map_err(|_| "SYNTAX")?;
+    if ms > 10000 {
+        return Err("LIMIT");
+    }
+    let end = Instant::now() + Duration::from_millis(ms);
+    let mut guard = server.book.lock().map_err(|_| "STORAGE")?;
+    let batch = loop {
+        let Backend::Agents(book) = &mut *guard else {
+            return Err("AUTH");
+        };
+        let before = book.revision(who)?;
+        let result = clock(book, who);
+        if book.revision(who)? != before {
+            server.changed.notify_all();
+        }
+        result?;
+        let batch = book.changes_since(who, after)?;
+        let remaining = end.saturating_duration_since(Instant::now());
+        if !batch.events.is_empty() || remaining.is_zero() {
+            break batch;
+        }
+        // Deadlines advance even in the absence of other writers.
+        (guard, _) = server
+            .changed
+            .wait_timeout(guard, remaining.min(Duration::from_secs(1)))
+            .map_err(|_| "STORAGE")?;
+    };
+    drop(guard);
+    let mut body = format!("OK {} {} 0\n", batch.revision, batch.events.len());
+    for event in &batch.events {
+        body.push_str(match event.kind {
+            Kind::Opened => "OPENED ",
+            Kind::Changed => "CHANGED ",
+            Kind::Overdue => "OVERDUE ",
+            Kind::Resolved => "RESOLVED ",
+        });
+        row(&mut body, &event.contract)?;
+    }
+    Ok(body)
 }

@@ -5,7 +5,9 @@ use crate::{Error, Options, Store, Tx, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
+mod feed;
 mod model;
+pub use feed::{Changes, Kind, Notification, REPLAY_LIMIT};
 pub use model::{Action, Contract, Outcome, Reason, Status};
 use model::{Event, Tenant};
 
