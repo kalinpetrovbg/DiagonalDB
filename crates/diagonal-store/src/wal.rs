@@ -23,6 +23,7 @@ use std::sync::{Condvar, Mutex, MutexGuard, PoisonError, TryLockError};
 
 use crate::codec::crc32;
 use crate::error::{Error, Result};
+use crate::timing::LogProbe;
 
 /// When a committed transaction is safe.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -212,13 +213,13 @@ impl Wal {
     }
 
     /// Makes the log up to `end` as safe as the durability asks.
-    pub fn commit(&self, end: u64) -> Result<()> {
+    pub fn commit(&self, end: u64, probe: &mut impl LogProbe) -> Result<()> {
         match self.durability {
-            Durability::Sync => self.flush_to(end, true),
-            Durability::Write => self.flush_to(end, false),
+            Durability::Sync => self.flush_to(end, true, probe),
+            Durability::Write => self.flush_to(end, false, probe),
             Durability::Buffer => {
                 if lock(&self.state).buf.len() >= BLOCK {
-                    self.flush_to(end, false)
+                    self.flush_to(end, false, probe)
                 } else {
                     Ok(())
                 }
@@ -229,10 +230,10 @@ impl Wal {
     /// Writes out everything appended so far.
     pub fn flush(&self) -> Result<()> {
         let end = lock(&self.state).appended;
-        self.flush_to(end, self.durability == Durability::Sync)
+        self.flush_to(end, self.durability == Durability::Sync, &mut ())
     }
 
-    fn flush_to(&self, end: u64, sync: bool) -> Result<()> {
+    fn flush_to(&self, end: u64, sync: bool, probe: &mut impl LogProbe) -> Result<()> {
         let mut yields = if self.durability == Durability::Write {
             16
         } else {
@@ -244,6 +245,7 @@ impl Wal {
                 return Err(Error::Poisoned);
             }
             if (if sync { st.synced } else { st.written }) >= end {
+                probe.covered(end, st.synced);
                 return Ok(());
             }
             if st.flushing {
@@ -257,10 +259,11 @@ impl Wal {
                     st = self.lock_state();
                     continue;
                 }
-                st = self
-                    .flushed
-                    .wait(st)
-                    .unwrap_or_else(PoisonError::into_inner);
+                st = probe.wait(|| {
+                    self.flushed
+                        .wait(st)
+                        .unwrap_or_else(PoisonError::into_inner)
+                });
                 continue;
             }
             // Lead: write out everything buffered, for every waiting committer.
@@ -270,8 +273,13 @@ impl Wal {
             drop(st);
             let res = {
                 let mut f = lock(&self.file);
-                f.write_all(&buf)
-                    .and_then(|()| if sync { f.sync_data() } else { Ok(()) })
+                probe.write(|| f.write_all(&buf)).and_then(|()| {
+                    if sync {
+                        probe.sync(target, || f.sync_data())
+                    } else {
+                        Ok(())
+                    }
+                })
             };
             st = self.lock_state();
             st.flushing = false;
@@ -346,6 +354,86 @@ mod tests {
     use std::thread;
 
     #[test]
+    fn a_late_record_waits_for_a_second_sync() {
+        use std::sync::mpsc::{channel, Receiver, Sender};
+        use std::time::Duration;
+
+        struct Leader(Sender<()>, Receiver<()>);
+        impl LogProbe for Leader {
+            fn sync(
+                &mut self,
+                _: u64,
+                action: impl FnOnce() -> std::io::Result<()>,
+            ) -> std::io::Result<()> {
+                self.0.send(()).unwrap();
+                self.1.recv_timeout(Duration::from_secs(10)).unwrap();
+                action()
+            }
+        }
+
+        struct LateWriter(Sender<()>, Vec<u64>);
+        impl LogProbe for LateWriter {
+            fn wait<T>(&mut self, action: impl FnOnce() -> T) -> T {
+                let _ = self.0.send(());
+                action()
+            }
+            fn sync(
+                &mut self,
+                target: u64,
+                action: impl FnOnce() -> std::io::Result<()>,
+            ) -> std::io::Result<()> {
+                action()?;
+                self.1.push(target);
+                Ok(())
+            }
+        }
+
+        let dir = std::env::temp_dir().join(format!("diagonal-wal-late-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        let (wal, _) = Wal::open(&dir, Durability::Sync).unwrap();
+        let (first, _) = wal.append(b"first").unwrap();
+        let (started, syncing) = channel();
+        let (waiting, resume) = channel();
+        thread::scope(|s| {
+            let wal = &wal;
+            let leader = s.spawn(move || wal.commit(first, &mut Leader(started, resume)));
+            syncing.recv_timeout(Duration::from_secs(10)).unwrap();
+            let (late, _) = wal.append(b"late").unwrap();
+            let mut probe = LateWriter(waiting, Vec::new());
+            wal.commit(late, &mut probe).unwrap();
+            assert_eq!(probe.1, [late]);
+            assert_eq!(lock(&wal.state).synced, late);
+            leader.join().unwrap().unwrap();
+        });
+        drop(wal);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_failed_sync_cannot_acknowledge_any_member_of_the_group() {
+        struct Failure;
+        impl LogProbe for Failure {
+            fn sync(
+                &mut self,
+                _: u64,
+                _: impl FnOnce() -> std::io::Result<()>,
+            ) -> std::io::Result<()> {
+                Err(std::io::Error::other("injected sync failure"))
+            }
+        }
+        let dir = std::env::temp_dir().join(format!("diagonal-wal-fail-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        let (wal, _) = Wal::open(&dir, Durability::Sync).unwrap();
+        let (first, _) = wal.append(b"first").unwrap();
+        let (second, _) = wal.append(b"second").unwrap();
+        assert!(wal.commit(first, &mut Failure).is_err());
+        assert!(matches!(wal.commit(second, &mut ()), Err(Error::Poisoned)));
+        assert_eq!(lock(&wal.state).synced, 0);
+        drop(wal);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn write_mode_covers_each_commit_before_returning() {
         let dir = std::env::temp_dir().join(format!("diagonal-wal-group-{}", std::process::id()));
         fs::create_dir(&dir).unwrap();
@@ -366,7 +454,7 @@ mod tests {
                         if i == 0 {
                             barrier.wait();
                         }
-                        wal.commit(end).unwrap();
+                        wal.commit(end, &mut ()).unwrap();
                         assert!(fs::metadata(path).unwrap().len() >= end);
                         records.push((ts, payload));
                     }

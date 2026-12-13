@@ -32,6 +32,6 @@ pub use store::{
 };
 #[cfg(feature = "bench-internals")]
 #[doc(hidden)]
-pub use timing::CommitTimings;
+pub use timing::{CommitTimings, SyncCall, SyncTimings};
 pub use value::Value;
 pub use wal::{Durability, BLOCK};

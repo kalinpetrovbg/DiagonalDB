@@ -140,11 +140,13 @@ above can differ. The last two columns count individual comparisons.
 
 ## Reproduction
 
-Use a full Git checkout with the three revisions above, Python 3.10+ and
+Use a full Git checkout with the three storage revisions above and the
+benchmark revision below, Python 3.10+ and
 Docker with a Linux cgroup v2 environment, the `rust:1-slim` image and
-CPUs 0 through 3 available. The driver archives the benchmark at `HEAD`,
-creates temporary stores in the container and disables container networking.
-The published run used [benchmark revision 0f32049](https://github.com/kalinpetrovbg/DiagonalDB/commit/0f320496f342b2cdad3c265449c36998902803ca).
+CPUs 0 through 3 available. The driver pins the published
+[benchmark revision 0f32049](https://github.com/kalinpetrovbg/DiagonalDB/commit/0f320496f342b2cdad3c265449c36998902803ca)
+to keep the CLI compatible with all three storage versions. It creates
+temporary stores in the container and disables container networking.
 Run from the repository root.
 
 ```sh

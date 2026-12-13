@@ -847,6 +847,19 @@ impl Store {
         self.commit_inner(tx, timings)
     }
 
+    #[cfg(feature = "bench-internals")]
+    #[doc(hidden)]
+    pub fn benchmark_sync_commit(&self, tx: Tx) -> Result<crate::SyncTimings> {
+        if self.opts.durability != Durability::Sync {
+            return Err(Error::Invalid(
+                "sync timing requires Durability::Sync".into(),
+            ));
+        }
+        let mut timings = crate::SyncTimings::default();
+        self.commit_inner(tx, &mut timings)?;
+        Ok(timings)
+    }
+
     fn commit_inner(&self, tx: Tx, probe: &mut impl Probe) -> Result<()> {
         self.check()?;
 
@@ -881,7 +894,7 @@ impl Store {
             match applied {
                 Some((ts, end)) => {
                     probe
-                        .measure(Stage::Flush, || self.wal.commit(end))
+                        .commit_log(&self.wal, end)
                         .inspect_err(|_| self.poison())?;
                     Some(ts)
                 }
