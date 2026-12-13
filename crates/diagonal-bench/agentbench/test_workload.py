@@ -60,6 +60,7 @@ class TraceTest(unittest.TestCase):
         self.assertEqual(checksum.hexdigest(),
                          "2a1b91f183155b3c781dc1bf5ef835d0c8865f920c2cc1c0c55f80a061aafb0d")
         self.assertEqual(len(rows), 4475)
+        self.assertEqual(sum(bool(r.notice) for r in rows), 255)
         self.assertEqual(sum(r.reply == "ERR RESYNC" for r in rows), 1)
         self.assertEqual(Counter(r.reply.split("|")[1].split()[0] for r in rows
                                  if r.group == "notification"),

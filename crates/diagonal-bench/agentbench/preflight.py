@@ -40,7 +40,7 @@ def isolated(engine):
         docker("rm", "-f", "-v", cid)
 
 
-def prepare(engine, cid):
+def prepare(engine, cid, *, loopback=False):
     exe = ["exec", "-i", cid]
     if engine == "diagonal":
         source = sp.check_output(["git", "archive", "HEAD", "--", "crates", "Cargo.*",
@@ -50,20 +50,26 @@ def prepare(engine, cid):
                "--example", "agentbench", timeout=600)
     elif engine in ("postgres", "scan"):
         docker(*exe, "initdb", "-D", "/tmp/cluster", "--no-locale", "-E", "UTF8",
-               "--auth-local=trust", "--auth-host=reject")
+               "--auth-local=trust", "--auth-host=trust" if loopback else "--auth-host=reject")
 
 
-def connect(engine, cid, first):
+def connect(engine, cid, first, *, loopback=False):
     exe = ["exec", "-i", cid]
     if engine == "diagonal":
+        if loopback:
+            docker("exec", "-d", cid, "target/release/examples/agentbench", "/tmp/db",
+                   "--isolated-loopback")
+            return ""
         return [*exe, "target/release/examples/agentbench", "/tmp/db"], "{}"
     if engine in ("postgres", "scan"):
+        address = "127.0.0.1" if loopback else "''"
         docker(*exe, "pg_ctl", "-D", "/tmp/cluster", "-l", "/tmp/log", "-w", "-o",
-               "-c listen_addresses='' -k /tmp -c synchronous_commit=on -c fsync=on", "start")
+               f"-c listen_addresses={address} -k /tmp -c synchronous_commit=on -c fsync=on",
+               "start")
         if first:
             docker(*exe, *PSQL, "-v", f"indexed={engine == 'postgres'}",
                    data=(HERE / "postgres.sql").read_bytes())
-        return [*exe, *PSQL], "SELECT ab('{}');"
+        return "" if loopback else ([*exe, *PSQL], "SELECT ab('{}');")
     docker(*exe, "redis-server", "--bind", "127.0.0.1", "--dir", "/tmp",
            "--appendonly", "yes", "--appendfsync", "always", "--save", "",
            "--auto-aof-rewrite-percentage", "0", "--daemonize", "yes",
@@ -78,7 +84,7 @@ def connect(engine, cid, first):
     sha = docker(*cli, "-x", "SCRIPT", "LOAD", data=(HERE / "redis.lua").read_bytes())
     if not re.fullmatch("[a-f0-9]{40}", sha):
         raise RuntimeError(sha)
-    return cli, 'EVALSHA ' + sha + ' 0 "{}"'
+    return sha if loopback else (cli, 'EVALSHA ' + sha + ' 0 "{}"')
 
 
 def compare(engine, cid, checks, first):
