@@ -500,7 +500,9 @@ impl Batch {
     }
 
     fn encode(&self) -> Vec<u8> {
-        let mut buf = Vec::new();
+        // Avoid growing the payload several times under the lane guards.
+        // A report, its two markers and two small counts usually fit here.
+        let mut buf = Vec::with_capacity(64);
         put_varint(&mut buf, self.rows.len() as u64);
         for (id, name) in &self.rows {
             put_varint(&mut buf, u64::from(*id));
