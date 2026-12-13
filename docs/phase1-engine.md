@@ -139,3 +139,5 @@ cargo run --release --locked -p diagonal-bench -- hot --quick
 edits with an independent model through seals, compaction and recovery.
 [Concurrency tests](../crates/diagonal-store/tests/concurrent.rs) exercise
 multi-lane snapshots, overlapping writes and seals during traffic.
+The [process recovery test](process-recovery.md) stops a dedicated child
+at eight checkpoints and checks that every acknowledged batch survives.

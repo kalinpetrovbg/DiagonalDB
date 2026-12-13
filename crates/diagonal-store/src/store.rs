@@ -1038,6 +1038,8 @@ impl Store {
         };
         // A failure from here on leaves frozen memtables behind: the store
         // stops taking writes, and the next open recovers from the log.
+        #[cfg(test)]
+        crate::recovery::checkpoint("seal-after-rotation");
         self.finish_seal(maint, old_logs, cut)
             .inspect_err(|_| self.poison())
     }
@@ -1066,6 +1068,8 @@ impl Store {
             &self.dir.join(catalog_file(seq)),
             &seal_crc(read(&self.catalog).encode()),
         )?;
+        #[cfg(test)]
+        crate::recovery::checkpoint("seal-before-manifest");
         Manifest {
             paired: self.paired,
             lanes: self.lanes_n,
@@ -1087,6 +1091,8 @@ impl Store {
                 .collect(),
         }
         .write(&self.dir)?;
+        #[cfg(test)]
+        crate::recovery::checkpoint("seal-after-manifest");
         // The manifest is the commit point: from here on the seal has
         // happened. A tile holds only the newest version of each cell, so
         // it replaces a frozen memtable once no read is older than the
@@ -1149,6 +1155,8 @@ impl Store {
         if merged.iter().all(Option::is_none) {
             return Ok(());
         }
+        #[cfg(test)]
+        crate::recovery::checkpoint("compact-before-manifest");
         Manifest {
             paired: self.paired,
             lanes: self.lanes_n,
@@ -1173,6 +1181,8 @@ impl Store {
                 .collect(),
         }
         .write(&self.dir)?;
+        #[cfg(test)]
+        crate::recovery::checkpoint("compact-after-manifest");
         for (i, (lane, m)) in self.lanes.iter().zip(merged).enumerate() {
             if let Some((from, t)) = m {
                 let old = {
