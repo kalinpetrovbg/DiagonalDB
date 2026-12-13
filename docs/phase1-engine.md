@@ -68,9 +68,12 @@ immutable tiles and executor for parallel work such as column aggregation.
 1. Commits validate the whole batch before interning names. Existing names
    allow a shared catalog lock. New names require an exclusive lock.
 2. Writers lock the affected lanes in ascending order. In paired mode that
-   includes the reverse cells and the counters at both endpoints. Under those
-   locks the store compares each unordered pair once against the newest
-   committed state, including earlier writes still awaiting publication.
+   includes the reverse cells and the counters at both endpoints. In
+   `Write` mode, paired commits needing two to four lanes first try to
+   acquire the entire set, releasing any partial set before retrying.
+   After a bounded number of attempts the writer blocks in the same order.
+   The store holds all guards before it compares each unordered pair
+   against the newest state, including writes still awaiting publication.
 3. The write-ahead log (WAL) assigns the commit a record number. All cells in
    the batch get that timestamp. For a given cell the version order and log
    order agree.
@@ -99,6 +102,10 @@ data/
 - `Durability::Sync`, the default, synchronizes the WAL before returning.
   `Write` hands it to the operating system. `Buffer` can retain recent
   commits in process memory until a block fills, a flush, a seal or shutdown.
+- Group writes can cover multiple transactions. In `Write` mode a waiting
+  thread briefly yields before sleeping, rechecking its own record's end
+  position and any log failure each time. The
+  [contention measurements](commit-contention.md) cover this mode.
 - A seal briefly stops commits, freezes the active memory tables and rotates
   the WAL. New commits proceed while executors write tiles. A tile uses
   sorted column segments and builds a row index when loaded.

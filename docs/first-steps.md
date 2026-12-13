@@ -100,12 +100,14 @@ cargo run --release --locked -p diagonal-bench -- density --quick
 cargo run --release --locked -p diagonal-bench -- density --snapshot --quick
 cargo run --release --locked -p diagonal-bench -- density --policy --quick
 cargo run --release --locked -p diagonal-bench -- paired-placement --quick
+cargo run --release --locked -p diagonal-bench -- paired-placement --contention --quick
 cargo run --release --locked -p diagonal-bench -- interchange
 python docs/figures.py --check
 python docs/check_experiments.py --check
+python docs/check_contention.py --check
 ```
 
-The final two commands use Python 3.10+ and the standard library. The quick
+The final three commands use Python 3.10+ and the standard library. The quick
 runs check correctness on small inputs. Use the [full protocol](paired-matrix.md#reproduce-the-measurements)
 for timing. The committed [baseline](data/paired.csv), [density](data/density.csv)
 and [single-snapshot](data/snapshot-density.csv) files are historical
@@ -158,12 +160,20 @@ report includes the client, commit and storage costs for each configuration.
 
 ### 6. Measure the cost of contention
 
-The four-writer runs lost throughput even when writers touched disjoint
-sites. Repeat the same seeded edits with reads disabled, then restore one
-read per eight commits. Measure time waiting for lane locks, log writes
-and commit visibility separately. Check the effect of instrumentation
-against an uninstrumented run. Use the same correctness checks and retain
-the current locking behavior until the bottleneck is measured.
+The [contention study](commit-contention.md) isolated the cost of acquiring
+lanes and waiting for group log writes. Bounded retries in `Write` mode
+improved throughput in all 108 comparisons with four writers. The mixed
+workload reached a median of 325,101 commits/s, up from 59,386. With one
+writer some individual trials lost throughput. The report includes the
+stage timings, timer overhead and individual results.
+
+### 7. Check the cost of retries under CPU pressure
+
+Replay the same edits with fewer available CPUs than writers. Measure
+CPU time per committed edit alongside throughput and p99 for both reads
+and writes. Include the default `Sync` mode as a separate group. Keep
+its synchronization guarantee and report slow-storage results separately
+from cached writes. Use fresh seeds and alternate version order.
 
 ## What the pilots cover
 

@@ -164,6 +164,10 @@ in one. The same layout led all three trials in only ten combinations
 the list of differences work with every layout. Choose a placement by
 testing the application's actual IDs and concurrency.
 
+These are historical runs with the original blocking lane acquisition.
+The [contention study](commit-contention.md) replays the traces with and
+without reads and measures the revised waiting policy in `Write` mode.
+
 ## Indexed SQL comparisons
 
 The [integer workload](paired-matrix.md#baseline-trial-design) asks each
