@@ -220,17 +220,22 @@ scan was faster.
 A [second experiment](docs/phase2-reconciliation.md#read-costs) compared
 the index and a single-snapshot scan on the same paired store. The index
 led at 50% disagreement and the scan led at 75%. The results at 90% were
-close. The caller chooses the method.
+close. A [follow-up with 262,656 reads](docs/paired-experiments.md#read-policy)
+found that the best method also depends on row width and recent edits.
+`diagonal()` uses the index. Choose `scan_differences()` to try a scan.
 
-These timings compare DiagonalDB read paths. The
-[SQLite control](docs/paired-matrix.md#baseline-trial-design) uses a
-different client and durability settings. The results establish no general
-speed advantage over SQL databases.
+In a [repeat with indexed SQL](docs/paired-experiments.md#indexed-sql-comparisons),
+the same 82 differences took **32.10 µs** to retrieve in the embedded
+DiagonalDB program, **54.30 µs** with SQLite in Python and **169 µs** with
+PostgreSQL over a local socket. These medians include different client
+costs. The programs also use different durability settings.
 
 Physical placement is a separate choice. By default, `(row ID + column ID) mod N`
-places both reports on the same storage lane among `N` lanes. The
-[placement tests](docs/paired-matrix.md#measurements) found no consistent
-winner among diagonal placement, row placement and symmetric hashing.
+places both reports on the same storage lane among `N` lanes. In a
+[mixed workload](docs/paired-experiments.md#lane-placement), diagonal
+placement led with two writers accessing every eighth position on eight
+lanes. Pair hashing led with four. All three layouts maintain the same
+diagonal counts and list of differences.
 
 ## Development and storage
 
@@ -251,6 +256,7 @@ There is no automatic migration.
 - [Pilot, acceptance checks and next experiments](docs/first-steps.md)
 - [Pair semantics, measured costs and SQLite control](docs/paired-matrix.md)
 - [Electricity replay and single-snapshot reads](docs/phase2-reconciliation.md)
+- [Choosing a read path, placing writes and comparing indexed SQL](docs/paired-experiments.md)
 - [Sparse storage, concurrency and recovery](docs/phase1-engine.md)
 - [Diagonal and banded placement experiments](docs/diagonal-storage.md)
 - [Independent lane simulator](docs/phase1f-placement.md)

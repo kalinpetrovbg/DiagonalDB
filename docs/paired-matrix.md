@@ -233,8 +233,12 @@ indexed p50s ranged from 2.691 to 5.258 ms. The two public calls used in
 the scans are also safe to compare here only because the benchmark has no
 concurrent writers. The [single-snapshot experiment](phase2-reconciliation.md#read-costs)
 measures the native scan separately and retains the two-call join as a
-control. The [experiment plan](first-steps.md#next-experiments) describes
-what would justify choosing a read method automatically.
+control. The [held-out trials](paired-experiments.md#read-policy) tested a
+candidate selection rule across row widths and storage states. The index
+remains the default. The [mixed workload](paired-experiments.md#lane-placement)
+compares the layouts under concurrent edits. The
+[SQL comparison](paired-experiments.md#indexed-sql-comparisons) repeats
+the integer workload with PostgreSQL and SQLite.
 
 ### Density trial design
 

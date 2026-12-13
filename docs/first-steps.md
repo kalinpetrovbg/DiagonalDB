@@ -98,11 +98,14 @@ cargo test --workspace --locked
 cargo run --release --locked -p diagonal-bench -- paired --quick
 cargo run --release --locked -p diagonal-bench -- density --quick
 cargo run --release --locked -p diagonal-bench -- density --snapshot --quick
+cargo run --release --locked -p diagonal-bench -- density --policy --quick
+cargo run --release --locked -p diagonal-bench -- paired-placement --quick
 cargo run --release --locked -p diagonal-bench -- interchange
 python docs/figures.py --check
+python docs/check_experiments.py --check
 ```
 
-The final command uses Python 3.10+ and the standard library. The quick
+The final two commands use Python 3.10+ and the standard library. The quick
 runs check correctness on small inputs. Use the [full protocol](paired-matrix.md#reproduce-the-measurements)
 for timing. The committed [baseline](data/paired.csv), [density](data/density.csv)
 and [single-snapshot](data/snapshot-density.csv) files are historical
@@ -132,28 +135,35 @@ cover 8,192 partners per hub. Selection remains explicit.
 
 ### 3. Decide whether automatic selection is worthwhile
 
-- Extend [the density benchmark](../crates/diagonal-bench/src/paired.rs)
-  to include small rows like the public sample, then compare rows with
-  128, 2,048 and 8,192 partners. Densely sample 65–100% disagreement.
-  Repeat after corrections and before compaction as well as after sealing.
-- Measure p50 and p99 for both paths, with the same durability and answers.
-  Compare a candidate rule against always using the index on held-out
-  workloads. Include the cost of obtaining the row size. The existing
-  counter supplies the number of differences. Total peer count needs a
-  separate calculation.
-- Enable automatic selection only if the held-out results
-  show a repeatable improvement for dense reads without a measurable
-  regression in the common sparse case. Otherwise retain explicit paths.
+The [held-out trials](paired-experiments.md#read-policy) cover 4 to
+8,192 peers after corrections, sealing and compaction. The candidate
+uses the count and an upper bound on row size. It passed the sparse
+test and missed the dense target in every storage state. Keep the
+index as the default and the scan available to callers.
 
 ### 4. Test the physical diagonal independently
 
-Keep reconciliation enabled for every placement. Compare `Diagonal`,
-`PairHash` and `ByRow` on the same updates with independent, strided and
-single-hot-site access. Vary writer count and the number of lanes. Include
-odd and even lane counts. Record throughput, commit p99, read p99 and the
-busiest lane's share of work. Publish the per-run results including losses.
-A claim about placement needs a repeatable gain over the other indexed
-layouts on the target workload.
+The [mixed runs](paired-experiments.md#lane-placement) keep reconciliation
+enabled for all three layouts. With a stride of eight and eight lanes,
+`Diagonal` won all trials with two writers and `PairHash` won all trials
+with four. `ByRow` had the highest median throughput in 12 of 18 cases.
+Use the target workload to choose an alternative placement.
+
+### 5. Compare against indexed SQL
+
+The [SQL controls](paired-experiments.md#indexed-sql-comparisons) use
+PostgreSQL and SQLite with two partial indexes. All three programs returned
+the expected ordered answers for zero, 82 and 8,192 differences. The same
+report includes the client, commit and storage costs for each configuration.
+
+### 6. Measure the cost of contention
+
+The four-writer runs lost throughput even when writers touched disjoint
+sites. Repeat the same seeded edits with reads disabled, then restore one
+read per eight commits. Measure time waiting for lane locks, log writes
+and commit visibility separately. Check the effect of instrumentation
+against an uninstrumented run. Use the same correctness checks and retain
+the current locking behavior until the bottleneck is measured.
 
 ## What the pilots cover
 

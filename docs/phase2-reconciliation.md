@@ -172,6 +172,6 @@ measurements do not justify a fixed threshold for switching methods.
   records before timing.
 - The [previous run](paired-matrix.md#when-does-a-scan-win) timed a plain
   scan as its third method. These are separate runs of DiagonalDB. Neither
-  measures performance against other database products. The next
-  [experiment](first-steps.md#next-experiments) should include small rows,
-  recent edits and held-out workloads.
+  measures performance against other database products. The
+  [follow-up](paired-experiments.md#read-policy) covers small rows,
+  recent edits and held-out workloads. It retains explicit read selection.
