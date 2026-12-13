@@ -12,7 +12,8 @@ builds on the same paired matrix as the [delivery workflow](docs/exchanges.md).
 **[Step 20G](#20g-agentbench-p0-decision-gate) is in progress.**
 The [calibration](docs/agentbench.md#calibration-for-the-first-comparisons)
 sets the first matched trials at 39 tasks/s on the ring, 40 on the
-uniform graph and 37 on the hub. The next comparison uses 100,000 tasks.
+uniform graph and 37 on the hub. The [paced comparison](docs/agentbench.md#paced-trials)
+uses 100,000 tasks per engine and records the raw timing samples.
 The interactive matrix remains deferred. Public release and distributed
 storage depend on reviewing the 20G and 20H results.
 
