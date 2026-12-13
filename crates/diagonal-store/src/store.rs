@@ -897,14 +897,13 @@ impl Store {
         // A single paired edit can touch up to four lanes. A writer parked
         // on its last lane can otherwise hold up unrelated edits on its
         // first one. Keep retries bounded even when a lane stays busy.
-        if self.paired && (2..=4).contains(&ids.len()) {
-            for attempt in 0..8 {
+        if self.paired && self.opts.durability == Durability::Write && (2..=4).contains(&ids.len())
+        {
+            for _ in 0..64 {
                 if try_lanes(&self.lanes, ids, &mut guards) {
                     return guards;
                 }
-                for _ in 0..(1 << attempt) {
-                    std::hint::spin_loop();
-                }
+                std::thread::yield_now();
             }
         }
         guards.extend(ids.iter().map(|&i| write(&self.lanes[i])));

@@ -19,7 +19,7 @@
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
-use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
+use std::sync::{Condvar, Mutex, MutexGuard, PoisonError, TryLockError};
 
 use crate::codec::crc32;
 use crate::error::{Error, Result};
@@ -73,6 +73,26 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl Wal {
+    /// Appenders still hold their lanes here. In Write mode give a short
+    /// in-memory state update a chance to finish before parking a writer.
+    /// File I/O runs outside this mutex during group commit.
+    fn lock_state(&self) -> MutexGuard<'_, State> {
+        if self.durability == Durability::Write {
+            for _ in 0..12 {
+                match self.state.try_lock() {
+                    Ok(guard) => return guard,
+                    Err(TryLockError::Poisoned(err)) => return err.into_inner(),
+                    Err(TryLockError::WouldBlock) => {
+                        for _ in 0..16 {
+                            std::hint::spin_loop();
+                        }
+                    }
+                }
+            }
+        }
+        lock(&self.state)
+    }
+
     pub fn open(dir: &Path, durability: Durability) -> Result<(Wal, Vec<Vec<u8>>)> {
         let mut found: Vec<(u64, PathBuf)> = Vec::new();
         for entry in fs::read_dir(dir)? {
@@ -175,7 +195,7 @@ impl Wal {
     /// order of the `append` calls.
     pub fn append(&self, payload: &[u8]) -> Result<(u64, u64)> {
         let len = u32::try_from(payload.len()).expect("transaction larger than 4 GiB");
-        let mut st = lock(&self.state);
+        let mut st = self.lock_state();
         if st.failed {
             return Err(Error::Poisoned);
         }
@@ -209,7 +229,12 @@ impl Wal {
     }
 
     fn flush_to(&self, end: u64, sync: bool) -> Result<()> {
-        let mut st = lock(&self.state);
+        let mut yields = if self.durability == Durability::Write {
+            16
+        } else {
+            0
+        };
+        let mut st = self.lock_state();
         loop {
             if st.failed {
                 return Err(Error::Poisoned);
@@ -218,6 +243,16 @@ impl Wal {
                 return Ok(());
             }
             if st.flushing {
+                // A short write may finish before a waiter could sleep
+                // and wake. Drop the mutex so the leader can publish its
+                // result. Always recheck failure and our own end position.
+                if yields > 0 {
+                    yields -= 1;
+                    drop(st);
+                    std::thread::yield_now();
+                    st = self.lock_state();
+                    continue;
+                }
                 st = self
                     .flushed
                     .wait(st)
@@ -234,7 +269,7 @@ impl Wal {
                 f.write_all(&buf)
                     .and_then(|()| if sync { f.sync_data() } else { Ok(()) })
             };
-            st = lock(&self.state);
+            st = self.lock_state();
             st.flushing = false;
             match res {
                 Ok(()) => {
@@ -260,7 +295,7 @@ impl Wal {
 
     /// Bytes of log in the current file, including records not written out yet.
     pub fn len(&self) -> u64 {
-        lock(&self.state).appended
+        self.lock_state().appended
     }
 }
 

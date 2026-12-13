@@ -283,6 +283,38 @@ pub fn run(quick: bool, contention: bool) {
 mod tests {
     use super::*;
     use std::collections::BTreeMap;
+    use std::fs;
+
+    #[test]
+    fn profiling_and_reads_preserve_the_single_writer_log() {
+        let trace = Pattern::Strided.trace(2, 1, 32);
+        let replay = |mode: Mode| {
+            let dir = BenchDir::new();
+            let matrix = Matrix::load(&dir, Placement::Diagonal, 8);
+            let samples = matrix.worker(&trace[0], mode);
+            assert_eq!(samples.commits.len(), 64);
+            assert_eq!(samples.reads.len(), if mode.reads() { 8 } else { 0 });
+            matrix.check();
+            drop(matrix);
+            let records: BTreeMap<_, _> = fs::read_dir(&dir.0)
+                .unwrap()
+                .map(|entry| entry.unwrap().path())
+                .filter(|p| p.extension().is_some_and(|ext| ext == "log"))
+                .map(|p| (p.file_name().unwrap().to_owned(), fs::read(p).unwrap()))
+                .collect();
+            assert!(records.values().any(|bytes| !bytes.is_empty()));
+            records
+        };
+        let reference = replay(Mode::Original);
+        for mode in [
+            Mode::Writes,
+            Mode::Mixed,
+            Mode::TimedWrites,
+            Mode::TimedMixed,
+        ] {
+            assert_eq!(replay(mode), reference);
+        }
+    }
 
     #[test]
     fn workers_own_their_pairs_even_at_a_shared_hub() {
