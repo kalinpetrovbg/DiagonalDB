@@ -253,6 +253,12 @@ from 178,844 to 320,464 commits/s on two CPUs. Median CPU time per commit
 fell from 6.69 to 5.74 µs. With `Sync` on the same virtual disk, throughput
 improved in only four of 12 matched comparisons on two CPUs.
 
+In a [separate study of synchronized commits](docs/sync-commits.md),
+four writers shared one log synchronization across **2.32 commits** on
+average. On the test VM, a synchronization was running during 98.75%
+of their combined commit time. The study also checks that each profiled
+writer waited for its own record to reach the synchronized log.
+
 ## Development and storage
 
 The Rust workspace uses local crates and the standard library.

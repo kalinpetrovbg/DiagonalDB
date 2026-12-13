@@ -83,9 +83,9 @@ perform real synchronization on the same virtual disk. No delay is injected.
 The current version was faster in 15 of 36 matched trials across all
 CPU sets. On two CPUs the median fell from 725 to 699 commits/s and
 median commit p99 rose from 21.0 to 23.1 ms. Across all synchronized
-runs, commit p99 ranged from 6.38 to 70.55 ms. To explain that spread,
-the next experiment needs to separate time spent waiting for a group
-from time spent synchronizing the log.
+runs, commit p99 ranged from 6.38 to 70.55 ms. The
+[follow-up study](sync-commits.md) separates waiting for a group
+from writing and synchronizing the log.
 
 ## Matched comparisons
 
