@@ -1,8 +1,8 @@
 # How many live reports fit on one machine?
 
-**20 million live reports passed a complete check after reopening.**
-The largest store in this series reopened in 1.64 seconds and used
-1,422 MiB of resident memory at the highest recorded reading. This
+**40 million live reports passed a complete check after reopening.**
+The largest store in this series reopened in 3.13 seconds and used
+2,683 MiB of resident memory at the highest recorded reading. This
 is a verified workload size. The exact capacity of the host is unknown.
 
 ## Loading and editing
@@ -13,6 +13,7 @@ is a verified workload size. The exact capacity of the host is unknown.
 | 5,000,000 | 96,695 | 43.68 | 122.8 | 23.24 | 161.1 |
 | 10,000,000 | 93,042 | 54.11 | 124.4 | 18.20 | 110.0 |
 | 20,000,000 | 104,672 | 41.41 | 165.0 | 14.04 | 147.7 |
+| 40,000,000 | 88,956 | 55.68 | 124.1 | 33.30 | 368.3 |
 
 The [benchmark](../crates/diagonal-bench/src/capacity.rs) grows the
 dataset in blocks of a million live reports. Each block contains 1,000
@@ -41,6 +42,7 @@ synchronization. The two rates describe different workloads.
 | 5,000,000 | 27.2 | 244.3 | 366.2 | 185.3 |
 | 10,000,000 | 56.3 | 963.4 | 1,057.1 | 612.9 |
 | 20,000,000 | 115.0 | 1,422.1 | 1,422.1 | 1,639.7 |
+| 40,000,000 | 232.1 | 2,538.8 | 2,683.3 | 3,130.4 |
 
 Each dataset runs in a fresh process. After the edits, a final seal and
 close precede the file size measurement. The file column sums logical
@@ -83,7 +85,9 @@ The [measurements](data/capacity.csv) used [revision f9951b7](https://github.com
 on 2026-12-13 with Rust 1.100.1, Linux x86-64 on Docker Desktop, four
 logical CPUs on an Intel Core i5-9300H and a temporary Docker volume.
 The benchmark container had 3 GiB of RAM and no swap. Each size ran
-once. Latency can vary between runs on the virtual disk.
+once. The separate 40 million run overlapped a Rust test suite in another
+container for part of its load. Treat this as a capacity check. These
+single runs cannot establish a latency trend on the shared virtual disk.
 
 Run on Linux from the repository root with a dedicated temporary directory.
 Each numeric argument is the number of millions of reports. The quick

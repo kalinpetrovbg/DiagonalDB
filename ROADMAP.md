@@ -61,7 +61,7 @@ write and maintenance. Power loss remains a separate test.
 
 ### 11. Establish single-machine capacity
 
-The [capacity study](docs/capacity.md) verified up to 20 million live
+The [capacity study](docs/capacity.md) verified up to 40 million live
 reports after reopening. The current row index and in-memory values
 require at least 40 GB for a billion reports. Testing that scale remains
 open pending a larger machine or a change to how the engine loads tiles.

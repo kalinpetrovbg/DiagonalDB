@@ -286,10 +286,10 @@ writer waited for its own record to reach the synchronized log.
 
 ### Single-machine capacity
 
-The [capacity test](docs/capacity.md) loaded **20 million live reports**
+The [capacity test](docs/capacity.md) loaded **40 million live reports**
 in batches of 1,000, edited eight existing pairs and checked every value
 after reopening the store. On the test VM the sealed store reopened in
-1.64 seconds with a warm operating system cache.
+3.13 seconds with a warm operating system cache.
 
 ## Development and storage
 
