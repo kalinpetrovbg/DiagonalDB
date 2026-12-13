@@ -1,0 +1,119 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="753" viewBox="0 0 1040 753" role="img" aria-labelledby="title desc" font-family="Segoe UI, Helvetica, Arial, sans-serif">
+<title id="title">Four writers on one, two or four logical CPUs</title>
+<desc id="desc">Before and current throughput and CPU time per commit. Each pair of bars compares the two versions on the same CPUs. Write and Sync use separate scales.</desc>
+<rect width="100%" height="100%" fill="#FFFFFF"/>
+<text x="30.00" y="43.00" text-anchor="start" font-size="28" fill="#122C43" font-weight="600">Four writers on one, two or four logical CPUs</text>
+<text x="30.00" y="78.00" text-anchor="start" font-size="18" fill="#425C70" font-weight="400">Median of 12 runs per configuration   /   One indexed read per eight commits</text>
+<text x="30.00" y="122.00" text-anchor="start" font-size="22" fill="#122C43" font-weight="600">Write</text>
+<text x="210.00" y="122.00" text-anchor="start" font-size="19" fill="#122C43" font-weight="600">Commits per second</text>
+<text x="620.00" y="122.00" text-anchor="start" font-size="19" fill="#122C43" font-weight="600">CPU time per commit (µs)</text>
+<text x="30.00" y="151.00" text-anchor="start" font-size="16" fill="#425C70" font-weight="400">CPUs</text>
+<text x="104.00" y="151.00" text-anchor="start" font-size="16" fill="#425C70" font-weight="400">Version</text>
+<text x="210.00" y="151.00" text-anchor="start" font-size="16" fill="#425C70" font-weight="400">0</text>
+<text x="475.00" y="151.00" text-anchor="end" font-size="16" fill="#425C70" font-weight="400">400,000</text>
+<text x="620.00" y="151.00" text-anchor="start" font-size="16" fill="#425C70" font-weight="400">0</text>
+<text x="885.00" y="151.00" text-anchor="end" font-size="16" fill="#425C70" font-weight="400">40</text>
+<text x="52.00" y="200.00" text-anchor="middle" font-size="21" fill="#122C43" font-weight="600">1</text>
+<text x="104.00" y="183.00" text-anchor="start" font-size="17" fill="#325BAB" font-weight="600">Before</text>
+<rect x="210.00" y="166.00" width="265.00" height="20.00" rx="0" fill="#EDF2F6"/>
+<rect x="210.00" y="166.00" width="179.11" height="20.00" rx="0" fill="#325BAB"/>
+<text x="591.00" y="183.00" text-anchor="end" font-size="18" fill="#122C43" font-weight="600">270,355</text>
+<rect x="620.00" y="166.00" width="265.00" height="20.00" rx="0" fill="#EDF2F6"/>
+<rect x="620.00" y="166.00" width="24.58" height="20.00" rx="0" fill="#325BAB"/>
+<text x="1001.00" y="183.00" text-anchor="end" font-size="18" fill="#122C43" font-weight="600">3.71</text>
+<text x="104.00" y="215.00" text-anchor="start" font-size="17" fill="#00776D" font-weight="600">Current</text>
+<rect x="210.00" y="198.00" width="265.00" height="20.00" rx="0" fill="#EDF2F6"/>
+<rect x="210.00" y="198.00" width="186.21" height="20.00" rx="0" fill="#00776D"/>
+<text x="591.00" y="215.00" text-anchor="end" font-size="18" fill="#122C43" font-weight="600">281,069</text>
+<rect x="620.00" y="198.00" width="265.00" height="20.00" rx="0" fill="#EDF2F6"/>
+<rect x="620.00" y="198.00" width="23.64" height="20.00" rx="0" fill="#00776D"/>
+<text x="1001.00" y="215.00" text-anchor="end" font-size="18" fill="#122C43" font-weight="600">3.57</text>
+<rect x="30.00" y="232.00" width="980.00" height="1.00" rx="0" fill="#D5E1E9"/>
+<text x="52.00" y="281.00" text-anchor="middle" font-size="21" fill="#122C43" font-weight="600">2</text>
+<text x="104.00" y="264.00" text-anchor="start" font-size="17" fill="#325BAB" font-weight="600">Before</text>
+<rect x="210.00" y="247.00" width="265.00" height="20.00" rx="0" fill="#EDF2F6"/>
+<rect x="210.00" y="247.00" width="118.48" height="20.00" rx="0" fill="#325BAB"/>
+<text x="591.00" y="264.00" text-anchor="end" font-size="18" fill="#122C43" font-weight="600">178,844</text>
+<rect x="620.00" y="247.00" width="265.00" height="20.00" rx="0" fill="#EDF2F6"/>
+<rect x="620.00" y="247.00" width="44.34" height="20.00" rx="0" fill="#325BAB"/>
+<text x="1001.00" y="264.00" text-anchor="end" font-size="18" fill="#122C43" font-weight="600">6.69</text>
+<text x="104.00" y="296.00" text-anchor="start" font-size="17" fill="#00776D" font-weight="600">Current</text>
+<rect x="210.00" y="279.00" width="265.00" height="20.00" rx="0" fill="#EDF2F6"/>
+<rect x="210.00" y="279.00" width="212.31" height="20.00" rx="0" fill="#00776D"/>
+<text x="591.00" y="296.00" text-anchor="end" font-size="18" fill="#122C43" font-weight="600">320,464</text>
+<rect x="620.00" y="279.00" width="265.00" height="20.00" rx="0" fill="#EDF2F6"/>
+<rect x="620.00" y="279.00" width="38.04" height="20.00" rx="0" fill="#00776D"/>
+<text x="1001.00" y="296.00" text-anchor="end" font-size="18" fill="#122C43" font-weight="600">5.74</text>
+<rect x="30.00" y="313.00" width="980.00" height="1.00" rx="0" fill="#D5E1E9"/>
+<text x="52.00" y="362.00" text-anchor="middle" font-size="21" fill="#122C43" font-weight="600">4</text>
+<text x="104.00" y="345.00" text-anchor="start" font-size="17" fill="#325BAB" font-weight="600">Before</text>
+<rect x="210.00" y="328.00" width="265.00" height="20.00" rx="0" fill="#EDF2F6"/>
+<rect x="210.00" y="328.00" width="34.72" height="20.00" rx="0" fill="#325BAB"/>
+<text x="591.00" y="345.00" text-anchor="end" font-size="18" fill="#122C43" font-weight="600">52,414</text>
+<rect x="620.00" y="328.00" width="265.00" height="20.00" rx="0" fill="#EDF2F6"/>
+<rect x="620.00" y="328.00" width="194.91" height="20.00" rx="0" fill="#325BAB"/>
+<text x="1001.00" y="345.00" text-anchor="end" font-size="18" fill="#122C43" font-weight="600">29.42</text>
+<text x="104.00" y="377.00" text-anchor="start" font-size="17" fill="#00776D" font-weight="600">Current</text>
+<rect x="210.00" y="360.00" width="265.00" height="20.00" rx="0" fill="#EDF2F6"/>
+<rect x="210.00" y="360.00" width="204.67" height="20.00" rx="0" fill="#00776D"/>
+<text x="591.00" y="377.00" text-anchor="end" font-size="18" fill="#122C43" font-weight="600">308,929</text>
+<rect x="620.00" y="360.00" width="265.00" height="20.00" rx="0" fill="#EDF2F6"/>
+<rect x="620.00" y="360.00" width="70.35" height="20.00" rx="0" fill="#00776D"/>
+<text x="1001.00" y="377.00" text-anchor="end" font-size="18" fill="#122C43" font-weight="600">10.62</text>
+<text x="30.00" y="445.00" text-anchor="start" font-size="22" fill="#122C43" font-weight="600">Sync</text>
+<text x="210.00" y="445.00" text-anchor="start" font-size="19" fill="#122C43" font-weight="600">Commits per second</text>
+<text x="620.00" y="445.00" text-anchor="start" font-size="19" fill="#122C43" font-weight="600">CPU time per commit (µs)</text>
+<text x="30.00" y="474.00" text-anchor="start" font-size="16" fill="#425C70" font-weight="400">CPUs</text>
+<text x="104.00" y="474.00" text-anchor="start" font-size="16" fill="#425C70" font-weight="400">Version</text>
+<text x="210.00" y="474.00" text-anchor="start" font-size="16" fill="#425C70" font-weight="400">0</text>
+<text x="475.00" y="474.00" text-anchor="end" font-size="16" fill="#425C70" font-weight="400">1,000</text>
+<text x="620.00" y="474.00" text-anchor="start" font-size="16" fill="#425C70" font-weight="400">0</text>
+<text x="885.00" y="474.00" text-anchor="end" font-size="16" fill="#425C70" font-weight="400">120</text>
+<text x="52.00" y="523.00" text-anchor="middle" font-size="21" fill="#122C43" font-weight="600">1</text>
+<text x="104.00" y="506.00" text-anchor="start" font-size="17" fill="#325BAB" font-weight="600">Before</text>
+<rect x="210.00" y="489.00" width="265.00" height="20.00" rx="0" fill="#EDF2F6"/>
+<rect x="210.00" y="489.00" width="139.37" height="20.00" rx="0" fill="#325BAB"/>
+<text x="591.00" y="506.00" text-anchor="end" font-size="18" fill="#122C43" font-weight="600">526</text>
+<rect x="620.00" y="489.00" width="265.00" height="20.00" rx="0" fill="#EDF2F6"/>
+<rect x="620.00" y="489.00" width="112.80" height="20.00" rx="0" fill="#325BAB"/>
+<text x="1001.00" y="506.00" text-anchor="end" font-size="18" fill="#122C43" font-weight="600">51.08</text>
+<text x="104.00" y="538.00" text-anchor="start" font-size="17" fill="#00776D" font-weight="600">Current</text>
+<rect x="210.00" y="521.00" width="265.00" height="20.00" rx="0" fill="#EDF2F6"/>
+<rect x="210.00" y="521.00" width="161.93" height="20.00" rx="0" fill="#00776D"/>
+<text x="591.00" y="538.00" text-anchor="end" font-size="18" fill="#122C43" font-weight="600">611</text>
+<rect x="620.00" y="521.00" width="265.00" height="20.00" rx="0" fill="#EDF2F6"/>
+<rect x="620.00" y="521.00" width="103.90" height="20.00" rx="0" fill="#00776D"/>
+<text x="1001.00" y="538.00" text-anchor="end" font-size="18" fill="#122C43" font-weight="600">47.05</text>
+<rect x="30.00" y="555.00" width="980.00" height="1.00" rx="0" fill="#D5E1E9"/>
+<text x="52.00" y="604.00" text-anchor="middle" font-size="21" fill="#122C43" font-weight="600">2</text>
+<text x="104.00" y="587.00" text-anchor="start" font-size="17" fill="#325BAB" font-weight="600">Before</text>
+<rect x="210.00" y="570.00" width="265.00" height="20.00" rx="0" fill="#EDF2F6"/>
+<rect x="210.00" y="570.00" width="192.05" height="20.00" rx="0" fill="#325BAB"/>
+<text x="591.00" y="587.00" text-anchor="end" font-size="18" fill="#122C43" font-weight="600">725</text>
+<rect x="620.00" y="570.00" width="265.00" height="20.00" rx="0" fill="#EDF2F6"/>
+<rect x="620.00" y="570.00" width="123.51" height="20.00" rx="0" fill="#325BAB"/>
+<text x="1001.00" y="587.00" text-anchor="end" font-size="18" fill="#122C43" font-weight="600">55.93</text>
+<text x="104.00" y="619.00" text-anchor="start" font-size="17" fill="#00776D" font-weight="600">Current</text>
+<rect x="210.00" y="602.00" width="265.00" height="20.00" rx="0" fill="#EDF2F6"/>
+<rect x="210.00" y="602.00" width="185.22" height="20.00" rx="0" fill="#00776D"/>
+<text x="591.00" y="619.00" text-anchor="end" font-size="18" fill="#122C43" font-weight="600">699</text>
+<rect x="620.00" y="602.00" width="265.00" height="20.00" rx="0" fill="#EDF2F6"/>
+<rect x="620.00" y="602.00" width="115.62" height="20.00" rx="0" fill="#00776D"/>
+<text x="1001.00" y="619.00" text-anchor="end" font-size="18" fill="#122C43" font-weight="600">52.35</text>
+<rect x="30.00" y="636.00" width="980.00" height="1.00" rx="0" fill="#D5E1E9"/>
+<text x="52.00" y="685.00" text-anchor="middle" font-size="21" fill="#122C43" font-weight="600">4</text>
+<text x="104.00" y="668.00" text-anchor="start" font-size="17" fill="#325BAB" font-weight="600">Before</text>
+<rect x="210.00" y="651.00" width="265.00" height="20.00" rx="0" fill="#EDF2F6"/>
+<rect x="210.00" y="651.00" width="156.08" height="20.00" rx="0" fill="#325BAB"/>
+<text x="591.00" y="668.00" text-anchor="end" font-size="18" fill="#122C43" font-weight="600">589</text>
+<rect x="620.00" y="651.00" width="265.00" height="20.00" rx="0" fill="#EDF2F6"/>
+<rect x="620.00" y="651.00" width="203.95" height="20.00" rx="0" fill="#325BAB"/>
+<text x="1001.00" y="668.00" text-anchor="end" font-size="18" fill="#122C43" font-weight="600">92.35</text>
+<text x="104.00" y="700.00" text-anchor="start" font-size="17" fill="#00776D" font-weight="600">Current</text>
+<rect x="210.00" y="683.00" width="265.00" height="20.00" rx="0" fill="#EDF2F6"/>
+<rect x="210.00" y="683.00" width="173.87" height="20.00" rx="0" fill="#00776D"/>
+<text x="591.00" y="700.00" text-anchor="end" font-size="18" fill="#122C43" font-weight="600">656</text>
+<rect x="620.00" y="683.00" width="265.00" height="20.00" rx="0" fill="#EDF2F6"/>
+<rect x="620.00" y="683.00" width="179.63" height="20.00" rx="0" fill="#00776D"/>
+<text x="1001.00" y="700.00" text-anchor="end" font-size="18" fill="#122C43" font-weight="600">81.34</text>
+</svg>

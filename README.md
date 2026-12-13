@@ -247,6 +247,12 @@ second. Median commit p99 fell from 244 to 51 µs. The
 which hands log records to the operating system. The default `Sync` mode
 also waits for disk synchronization.
 
+**What if four writers share two logical CPUs?** In a separate
+[180-run study](docs/cpu-pressure.md), median throughput in `Write` rose
+from 178,844 to 320,464 commits/s on two CPUs. Median CPU time per commit
+fell from 6.69 to 5.74 µs. With `Sync` on the same virtual disk, throughput
+improved in only four of 12 matched comparisons on two CPUs.
+
 ## Development and storage
 
 The Rust workspace uses local crates and the standard library.
