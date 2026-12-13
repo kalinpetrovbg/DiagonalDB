@@ -289,3 +289,67 @@ fn concurrent_sparse_and_dense_traces_match_a_separate_model() {
         assert_eq!(views, ids.each_ref().map(|id| book.verify(id).unwrap()));
     }
 }
+
+#[test]
+fn slow_agents_resnapshot_only_after_a_real_gap() {
+    use diagonal_store::agents::{Kind, REPLAY_LIMIT};
+    let dir = Temp::new("window");
+    let mut book = dir.open();
+    let a = agent("acme", "sales");
+    let b = agent("acme", "stock");
+    let observer = agent("acme", "unrelated");
+    let twin = agent("other", "sales");
+    for id in [&a, &b, &observer, &twin] {
+        book.register(id).unwrap();
+    }
+    let start = book
+        .apply(&a, "make", command("EXPECT item stock i:0 10 exact-v1"))
+        .unwrap();
+    book.advance("acme", 10).unwrap();
+    assert_eq!(
+        book.changes_since(&a, start).unwrap().events[0].kind,
+        Kind::Overdue
+    );
+    let first = book.apply(&b, "first", command("REPORT item i:1")).unwrap();
+    assert_eq!(
+        book.changes_since(&a, start).unwrap().events[1].kind,
+        Kind::Changed
+    );
+    let mut at = first;
+    for n in 0..REPLAY_LIMIT {
+        let request = format!("CORRECT item {at} i:{}", n + 2);
+        at = book
+            .apply(&b, &format!("edit{n}"), command(&request))
+            .unwrap();
+    }
+    assert_eq!(book.changes_since(&a, first - 1), Err("RESYNC"));
+    let batch = book.changes_since(&a, first).unwrap();
+    assert_eq!(batch.events.len(), REPLAY_LIMIT);
+    assert_eq!(batch.events.last().unwrap().contract.revision, at);
+    for (i, event) in batch.events.iter().enumerate() {
+        assert_eq!(event.contract.revision, first + 1 + i as u64);
+        assert_eq!(event.kind, Kind::Changed);
+    }
+    assert_eq!(book.changes_since(&a, at + 1), Err("RESYNC"));
+    assert!(book.changes_since(&observer, 0).unwrap().events.is_empty());
+    assert!(book.changes_since(&twin, 0).unwrap().events.is_empty());
+    book.seal().unwrap();
+    book.compact().unwrap();
+    drop(book);
+    let mut book = dir.open();
+    assert_eq!(book.changes_since(&a, first - 1), Err("RESYNC"));
+    assert_eq!(book.changes_since(&b, first).unwrap(), batch);
+    let snapshot = book.diagonal(&a).unwrap();
+    assert_eq!(snapshot.contracts[0], batch.events.last().unwrap().contract);
+    book.apply(&a, "cancel", command("WITHDRAW item")).unwrap();
+    let clear = book.changes_since(&b, snapshot.revision).unwrap();
+    assert_eq!(clear.events.len(), 1);
+    assert_eq!(clear.events[0].kind, Kind::Resolved);
+    assert_eq!(clear.events[0].contract.status, Status::Withdrawn);
+    assert!(book
+        .changes_since(&a, clear.revision)
+        .unwrap()
+        .events
+        .is_empty());
+    assert!(book.verify(&a).unwrap().contracts.is_empty());
+}

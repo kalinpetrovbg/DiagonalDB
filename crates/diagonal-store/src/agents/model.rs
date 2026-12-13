@@ -198,6 +198,7 @@ pub(super) enum Event {
 #[derive(Default)]
 pub(super) struct Tenant {
     pub revision: u64,
+    pub(super) windows: BTreeMap<String, super::feed::Window>,
     pub registry: BTreeMap<String, u64>,
     pub keys: BTreeMap<(String, String), (String, u64)>,
     pub deadlines: BTreeSet<(u64, String)>,
@@ -348,6 +349,7 @@ impl Tenant {
                 } else {
                     self.pairs.insert(contract.endpoints(), n);
                 }
+                self.publish(&contract);
                 self.contracts.insert(contract.id.clone(), contract);
             }
         }

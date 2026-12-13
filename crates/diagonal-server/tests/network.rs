@@ -282,3 +282,58 @@ fn bound_agents_cannot_impersonate_or_cross_tenants_after_restart() {
     accounting.expect("APPLY acked REPORT ack NULL", "OK 9 0 0");
     finance.expect("DIAGONAL", "OK 9 0 0");
 }
+
+#[test]
+fn watch_resumes_after_both_clients_and_server_disconnect() {
+    let mut db = Fixture::with_mode("watch", true);
+    let mut a = db.login("west finance", "a");
+    let mut b = db.login("west accounting", "b");
+    let mut observer = db.login("west sales", "c");
+    let mut twin = db.login("east finance", "d");
+    a.expect("REGISTER", "OK 1 1 0\nwest finance");
+    b.expect("REGISTER", "OK 2 1 0\nwest accounting");
+    observer.expect("REGISTER", "OK 3 1 0\nwest sales");
+    twin.expect("REGISTER", "OK 1 1 0\neast finance");
+    a.expect(
+        "APPLY open EXPECT inv accounting i:100 - exact-v1",
+        "OK 4 0 0",
+    );
+    a.expect("WATCH west/finance/4 1", "OK 4 0 0");
+    a.expect("WATCH west/finance/4 10001", "ERR LIMIT");
+    a.expect("WATCH west/accounting/4 0", "ERR CURSOR");
+    a.expect("WATCH west/finance/55 0", "ERR RESYNC");
+    let opened = "OK 5 1 0\nOPENED 5 inv finance accounting i:100 i:98 - exact-v1 MISMATCHED VALUE";
+    std::thread::scope(|s| {
+        let waiting = s.spawn(|| a.expect("WATCH west/finance/4 3000", opened));
+        b.expect("APPLY report REPORT inv i:98", "OK 5 0 0");
+        waiting.join().unwrap();
+    });
+    a.expect("WATCH west/finance/4 0", opened);
+    observer.expect("WATCH west/sales/0 0", "OK 5 0 0");
+    twin.expect("WATCH east/finance/0 0", "OK 1 0 0");
+    twin.expect("WATCH west/finance/4 0", "ERR CURSOR");
+    drop(a);
+    b.expect("APPLY diff CORRECT inv 5 i:99", "OK 6 0 0");
+    b.expect("APPLY diff CORRECT inv 5 i:99", "OK 6 0 0");
+    db.stop();
+    db.start();
+    let mut a = db.login("west finance", "a");
+    let mut b = db.login("west accounting", "b");
+    b.expect("APPLY fix CORRECT inv 6 i:100", "OK 7 0 0");
+    let replay="OK 7 2 0\nCHANGED 6 inv finance accounting i:100 i:99 - exact-v1 MISMATCHED VALUE\nRESOLVED 7 inv finance accounting i:100 i:100 - exact-v1 RESOLVED -";
+    a.expect("WATCH west/finance/5 0", replay);
+    a.expect("WATCH west/finance/7 0", "OK 7 0 0");
+    a.expect("DIAGONAL", "OK 7 0 0");
+    a.expect(
+        "APPLY due EXPECT task accounting NULL 0 exact-v1",
+        "OK 8 0 0",
+    );
+    a.expect(
+        "WATCH west/finance/7 100",
+        "OK 9 1 0\nOVERDUE 9 task finance accounting NULL MISSING 0 exact-v1 OVERDUE DEADLINE",
+    );
+    b.expect(
+        "WATCH west/accounting/8 0",
+        "OK 9 1 0\nOVERDUE 9 task finance accounting NULL MISSING 0 exact-v1 OVERDUE DEADLINE",
+    );
+}
