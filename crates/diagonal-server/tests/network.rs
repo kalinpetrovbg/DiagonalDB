@@ -10,10 +10,15 @@ struct Fixture {
     dir: PathBuf,
     child: Option<Child>,
     address: String,
+    agents: bool,
 }
 
 impl Fixture {
     fn new(name: &str) -> Self {
+        Self::with_mode(name, false)
+    }
+
+    fn with_mode(name: &str, agents: bool) -> Self {
         let dir = std::env::temp_dir().join(format!("diagonal-net-{}-{name}", std::process::id()));
         fs::create_dir(&dir).unwrap();
         let keys = format!(
@@ -22,11 +27,27 @@ impl Fixture {
             "b".repeat(64),
             "c".repeat(64)
         );
+        let keys = if agents {
+            [
+                "west finance",
+                "west accounting",
+                "west sales",
+                "east finance",
+                "east accounting",
+            ]
+            .iter()
+            .zip(["a", "b", "c", "d", "e"])
+            .map(|(who, key)| format!("{who} {}\n", key.repeat(64)))
+            .collect()
+        } else {
+            keys
+        };
         fs::write(dir.join("keys"), keys).unwrap();
         let mut f = Self {
             dir,
             child: None,
             address: String::new(),
+            agents,
         };
         f.start();
         f
@@ -34,6 +55,9 @@ impl Fixture {
 
     fn command(&self) -> Command {
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_diagonal-server"));
+        if self.agents {
+            cmd.arg("--agents");
+        }
         cmd.arg("--keys")
             .arg(self.dir.join("keys"))
             .arg("--data")
@@ -178,4 +202,83 @@ fn incomplete_and_oversized_lines_never_commit() {
         assert!(!matches!(client.0.read_line(&mut line), Ok(n) if n > 0));
     }
     db.login("Paris", "b").expect("DIAGONAL", "OK 0 0 0");
+}
+
+#[test]
+fn bound_agents_cannot_impersonate_or_cross_tenants_after_restart() {
+    let mut db = Fixture::with_mode("agents", true);
+    let login = |db: &Fixture, name: &str, ch: &str| db.login(name, ch);
+    db.socket()
+        .expect(&format!("AUTH east finance {}", "a".repeat(64)), "ERR AUTH");
+    db.socket().expect(
+        &format!("AUTH west accounting {}", "a".repeat(64)),
+        "ERR AUTH",
+    );
+    db.socket()
+        .expect(&format!("AUTH finance {}", "a".repeat(64)), "ERR AUTH");
+    let mut finance = login(&db, "west finance", "a");
+    let mut accounting = login(&db, "west accounting", "b");
+    let mut other = login(&db, "west sales", "c");
+    let mut twin = login(&db, "east finance", "d");
+    let mut second = login(&db, "east accounting", "e");
+    finance.expect("DIAGONAL", "ERR UNREGISTERED");
+    finance.expect("REGISTER", "OK 1 1 0\nwest finance");
+    finance.expect("REGISTER accounting", "ERR SYNTAX");
+    finance.expect("RESOLVE accounting", "ERR NOT_FOUND");
+    accounting.expect("REGISTER", "OK 2 1 0\nwest accounting");
+    finance.expect("RESOLVE accounting", "OK 2 1 0\nwest accounting");
+    other.expect("REGISTER", "OK 3 1 0\nwest sales");
+    twin.expect("REGISTER", "OK 1 1 0\neast finance");
+    second.expect("REGISTER", "OK 2 1 0\neast accounting");
+    twin.expect("RESOLVE sales", "ERR NOT_FOUND");
+    let create = "APPLY req1 EXPECT invoice-123 accounting s:posted - exact-v1";
+    finance.expect(create, "OK 4 0 0");
+    finance.expect("DIAGONAL", "OK 4 0 0");
+    finance.expect("APPLY op1 REPORT invoice-123 FAILED", "ERR ACCESS");
+    other.expect("APPLY op1 REPORT invoice-123 FAILED", "ERR NOT_FOUND");
+    other.expect("CONTRACT invoice-123", "ERR NOT_FOUND");
+    twin.expect("CONTRACT invoice-123", "ERR NOT_FOUND");
+    second.expect("APPLY op1 REPORT invoice-123 FAILED", "ERR NOT_FOUND");
+    twin.expect(create, "OK 3 0 0");
+    second.expect("APPLY op1 REPORT invoice-123 s:posted", "OK 4 0 0");
+    accounting.expect("APPLY op1 REPORT invoice-123 FAILED", "OK 5 0 0");
+    let open =
+        "OK 5 1 1\n5 invoice-123 finance accounting s:posted FAILED - exact-v1 MISMATCHED FAILED";
+    accounting.expect("CONTRACT invoice-123", open);
+    finance.expect("DIAGONAL", open);
+    other.expect("DIAGONAL", "OK 5 0 0");
+    twin.expect("DIAGONAL", "OK 4 0 0");
+    db.stop();
+    // Credentials rotate independently of the registered principal and role.
+    let path = db.dir.join("keys");
+    let keys = fs::read_to_string(&path)
+        .unwrap()
+        .replace(&"b".repeat(64), &"f".repeat(64));
+    fs::write(path, keys).unwrap();
+    db.start();
+    db.socket().expect(
+        &format!("AUTH west accounting {}", "b".repeat(64)),
+        "ERR AUTH",
+    );
+    let mut accounting = login(&db, "west accounting", "f");
+    let mut finance = login(&db, "west finance", "a");
+    let mut other = login(&db, "west sales", "c");
+    other.expect("CONTRACT invoice-123", "ERR NOT_FOUND");
+    finance.expect("RESOLVE accounting", "OK 2 1 0\nwest accounting");
+    accounting.expect("DIAGONAL", open);
+    finance.expect("APPLY reply CORRECT invoice-123 5 s:posted", "ERR ACCESS");
+    accounting.expect("APPLY reply CORRECT invoice-123 5 s:posted", "OK 6 0 0");
+    accounting.expect("APPLY op1 REPORT invoice-123 FAILED", "OK 5 0 0");
+    finance.expect("DIAGONAL", "OK 6 0 0");
+    accounting.expect("DIAGONAL", "OK 6 0 0");
+    finance.expect(
+        "APPLY req2 EXPECT ack accounting NULL 0 exact-v1",
+        "OK 7 0 0",
+    );
+    finance.expect(
+        "DIAGONAL",
+        "OK 8 1 1\n8 ack finance accounting NULL MISSING 0 exact-v1 OVERDUE DEADLINE",
+    );
+    accounting.expect("APPLY acked REPORT ack NULL", "OK 9 0 0");
+    finance.expect("DIAGONAL", "OK 9 0 0");
 }

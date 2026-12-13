@@ -24,7 +24,7 @@ fn checked(s: &str) -> Result<&str> {
 
 pub type Result<T> = std::result::Result<T, &'static str>;
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub struct Identity {
     tenant: String,
     agent: String,
