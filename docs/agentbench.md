@@ -1,0 +1,189 @@
+# AgentBench v1
+
+[Step 20G](../ROADMAP.md#20g-agentbench-p0-decision-gate) asks how much
+work a database can remove from agents that must agree on shared tasks.
+This is the protocol for a local, single-tenant comparison. The first
+deliverable checks correctness. The performance and code reduction targets
+below remain open.
+
+## Reproduce the untimed checks
+
+Use a clean checkout, Python 3.14 and Docker with Linux containers. Run
+from the repository root. The first command needs only Python.
+
+```sh
+python -B crates/diagonal-bench/agentbench/test_workload.py
+python -B crates/diagonal-bench/agentbench/preflight.py
+```
+
+The [runner](../crates/diagonal-bench/agentbench/preflight.py) compiles
+the Rust example from Git HEAD and reads the Python, SQL and Lua files
+from the checkout. It starts one fresh, network-isolated container per
+engine, capped at two CPUs and 2 GiB with swap disabled. No host paths,
+published ports or existing databases are used. It kills only its own
+container after reading an acknowledgement, restarts that same container
+and removes it and its anonymous volumes on exit. Use `--engines redis`
+for one implementation or `--topology ring` for another graph.
+
+The default fixture has 100 agents, 400 tasks, 50% final conflicts,
+10% offline subscribers, a hot hub and seed 41. The SHA-256 of all
+group, command and expected reply triples, separated by tabs and LF,
+is `2a1b91f183155b3c781dc1bf5ef835d0c8865f920c2cc1c0c55f80a061aafb0d`.
+The digest includes the restart marker. The trace has 4,474 actual
+requests. The first audit covers 514 committed revisions and the final
+audit covers 936. Exactly one consumer must replace an expired cursor
+with a full snapshot. This small test does not qualify as a scored run.
+
+On the initial local run each of DiagonalDB, indexed PostgreSQL, Redis
+and the PostgreSQL scan control matched every reply. All 514 acknowledged
+revisions survived the forced restart of each container. The driver
+verified 292 connected endpoint batches, including 232 openings, 21
+changes, 20 resolutions and 19 overdue notifications per implementation.
+
+## Workload and answers
+
+The [generator](../crates/diagonal-bench/agentbench/workload.py) uses a
+local Python random generator with a published seed. Each interaction is
+one task lifecycle, including retries, corrections and reads. Many tasks
+can share an agent pair. The [reference](../crates/diagonal-bench/agentbench/oracle.py)
+keeps submitted facts and unlimited change histories. On a query it walks
+the agent's assignments, compares types and values, sorts the open tasks
+and counts distinct partners. It derives replay availability from the
+complete recipient history independently of each engine's bounded feed.
+No engine supplies any expected answer or subsequent command.
+
+- Choose requesters uniformly. Executors are the next agent on a ring,
+  a uniform different agent, or agent zero with 80% probability for
+  nonzero requesters in the hub graph. The rest of the hub choices use
+  the uniform rule.
+- Draw the final conflict set without replacement. Exactly
+  `floor(tasks * basis_points / 10000)` tasks end open. Temporary
+  conflicts and overdue tasks also contribute to event traffic.
+- Use [exact-v1](agent-contracts.md#transition-rules) with signed
+  integers, codes, explicit null, unknown, failed and absent reports.
+  A draw from 0 to 99 selects a delayed report for 0–3. The clock
+  advances once before that report. At most one finite deadline is
+  pending. Draws 4–8 produce an initial mismatch and a second edit.
+  Draw 4 withdraws a task destined to close. Other second edits correct
+  it or leave it open and also attempt a stale correction.
+- Every 23rd task starting at zero attempts its report before creation.
+  Every 17th replays the original report and tries to reuse its key for
+  a different command. Rejected writes consume no revision or receipt.
+- Check every accepted change with a point read. Follow every actionable
+  transition at each connected endpoint. Query the worker's entire open
+  list on every 100th task starting at zero. Compare every field, the
+  ordered list, distinct peer count, revision and complete event batches.
+- Disconnect the first 1%, 5% or 10% of logical subscribers after their
+  initial snapshots. Their writers keep working. They resume after the
+  last task. A gap beyond the 64-event window requires a new snapshot.
+  This models an offline consumer, not a network partition.
+- After half of the tasks, kill the engine process group. Check the
+  ordered journal in chunks of 256, all agent snapshots, all original
+  receipts and all current contracts, including closed tasks. Reconnect
+  the active consumers. Repeat the audit at the end. Journal comparison
+  precedes retries so a resend cannot hide a missing write.
+
+## Implementations
+
+The harness submits only canonical ASCII commands from this generator
+in a single serial order. Each engine retains the full command history
+and retry keys, records one revision per accepted mutation, and maintains
+the same two recipient feeds. The adapters trust the harness with all
+roles, including journal access. They are unsuitable for public access.
+No comparison here tests authentication, concurrent writers, arbitrary
+input, power loss or running out of disk.
+
+| Engine | Write and read paths |
+|---|---|
+| [DiagonalDB](../crates/diagonal-bench/examples/agentbench.rs) | The embedded agent book synchronizes its journal and updates the paired indexes. The adapter calls the existing snapshot and change APIs. A benchmark-only journal reader is compiled with `bench-internals`. |
+| [PostgreSQL 17](../crates/diagonal-bench/agentbench/postgres.sql) | A transaction updates tasks, receipts, the journal, ordered open rows, partner multiplicities and both feeds. The clock row serializes commits. Use `fsync=on` and `synchronous_commit=on`. |
+| [Redis 7.4](../crates/diagonal-bench/agentbench/redis.lua) | One script updates hashes, sorted sets, the full command stream and two bounded recipient streams. Use AOF with `appendfsync always`, no automatic rewrite and no periodic RDB snapshots. Abort on any script or storage error. |
+| PostgreSQL scan | The same function and durability, with membership indexes and conflict selection at query time. It keeps the durable feeds. Report this control separately. |
+
+The correctness driver uses local pipes, psql and redis-cli. It directly
+checks replay batches at the expected points. Its wall time is unsuitable
+for comparisons. Before scoring, publish and check the common client with
+a separate live subscription for every implementation. Wakeups carry the
+revision and both recipients. The receiver fetches the durable batch and
+resumes from its own cursor. No busy polling or oracle-triggered delivery
+may enter a scored result.
+
+## Frozen comparison plan
+
+Use matched tiers of 100 agents and 100,000 tasks, 1,000 and 1 million,
+then 10,000 and 10 million. Within each tier cross all three topologies
+with 0.1%, 1%, 10% and 50% final density and 1%, 5% and 10% disconnected.
+Repeat each cell with seeds 41, 73 and 107. Rotate the first engine
+through DiagonalDB, PostgreSQL and Redis across those seeds. Run the
+scan control separately. Publish failures and omissions by cell.
+
+Start with 100 agents, 100,000 tasks, 10% density and 5% disconnected
+on all three graphs. Publish these nine paired trials before expanding.
+A partial tier can support a narrowly scoped finding. It cannot close
+20G. If a tier exceeds the resource budget, record the limit and reserve
+a separate run on adequately sized hardware for all engines.
+
+Use fresh data, the same storage and host, two CPUs and 2 GiB per engine
+for the first tier. Give every driver an identical separate budget of one
+CPU and 1 GiB. Keep other benchmarks idle. Freeze any larger tier's budget
+in a new revision before collecting its first sample. Publish the exact
+Git and image digests, machine, limits, settings, driver and raw samples.
+Precompute the deterministic input outside the measured interval.
+Keep request encoding, transport, response parsing, event handling and
+client CPU in the comparison. Exclude fixture generation, compilation,
+initial registration, audit, fault downtime and end-of-trial catch-up
+from steady-state rates. Report recovery and replay separately.
+
+Use a serial client with one outstanding mutation at a time. First
+calibrate each optimized implementation on a disposable 10,000-task
+prefix of the cell with seed 13. Offer all engines 80% of the slowest
+observed task rate, rounded down to whole tasks per second, minimum one.
+Use an absolute start schedule. Include queueing behind previous requests
+and record missed starts. For eligibility, delivered task rates must be
+within 5% of the target and one another. Keep unmatched trials visible.
+
+| Metric | Measurement |
+|---|---|
+| Write to visible | From scheduled write dispatch through decoding the point read with the committed revision. Include synchronous acknowledgement. |
+| Write to notification | From the same start through decoding the corresponding recipient batch after a real wakeup. Record each connected recipient separately. |
+| Conflict query | From dispatch of a scheduled list query to decoding its last row and count. Exclude audit, resync and setup reads. |
+| Rates and resources | Completed tasks and commands per steady-state second, server plus client CPU seconds per task, peak RSS by process, cgroup peak memory and allocated bytes under each data directory. |
+| Recovery | From starting the stopped engine to its first correct snapshot. Also record time to verify the retained journal, resume the feeds and finish replay. |
+| Client work | Count requests, replies and wakeups separately. No LLM invocation or token cost is inferred from simulated clients. |
+
+Use nearest-rank p50, p95 and p99 on individual samples within each
+trial. Report sample counts, all three trial results and medians of
+paired ratios per cell. Do not pool percentiles across seeds or discard
+slow runs. A percentile with fewer than 1,000 observations is descriptive
+only.
+
+## Decision rule
+
+1. Any wrong reply, lost acknowledgement, missing event, duplicate
+   application of a retry, storage error or failed recovery disqualifies
+   the run. Investigate and rerun all matched implementations under a new
+   recorded revision if the workload or harness changes.
+2. Within each cell require the **same metric**, either conflict-query
+   p99 or CPU seconds per task, to be at most half of **each** indexed
+   competitor's value. Require median paired ratios at or below 0.50
+   and at least two of three seeds meeting that threshold against both.
+   The scan control cannot satisfy this gate.
+3. For each indexed competitor require median paired p99 ratios no higher
+   than 1.20 for both write-to-visible and write-to-notification. Report
+   regressions even when another metric improves. A cell missing enough
+   valid samples or matched rates remains inconclusive.
+4. Separately target at least 50% fewer application-specific source lines
+   than each optimized alternative. Count physical nonblank, non-comment
+   lines in the maintained workflow, including custom SQL, Lua, client
+   transitions, retries, deduplication, cursor handling and recovery.
+   Exclude engine internals, unmodified general drivers, transport framing,
+   test setup, fixtures, auditing and measurement. Publish the file and
+   line ranges, exclusions, raw totals and runnable counting script before
+   reporting a reduction. Count equivalent shared application code for
+   every engine. Report database-specific server logic separately as a
+   subtotal. A zero denominator is undefined.
+
+Report both engineering and performance outcomes, including negative
+ones. Review topology, density, scale and resource limits before deciding
+whether to narrow the workflow or change the design. Step 20H still
+requires a real sandboxed pilot before release or distribution.

@@ -13,6 +13,20 @@ pub struct HistoryStats {
 }
 
 impl AgentBook {
+    /// Trusted benchmark audit only. Compare the original commands after
+    /// process death, including events with no remaining open contract.
+    #[cfg(feature = "bench-internals")]
+    #[doc(hidden)]
+    pub fn bench_record(&self, tenant: &str, revision: u64) -> Result<String> {
+        super::checked(tenant)?;
+        let key = format!("{tenant}:{revision:020}");
+        self.db
+            .get(LOG, &key)
+            .map_err(|_| "STORAGE")?
+            .and_then(|value| value.as_str().map(str::to_owned))
+            .ok_or("NOT_FOUND")
+    }
+
     /// Trusted operator interface. The supplied set is authoritative for
     /// the entire book. Each changed grant becomes one synchronized event.
     pub fn reconcile_access<'a>(
