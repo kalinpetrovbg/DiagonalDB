@@ -44,9 +44,17 @@ nonempty, case-sensitive strings. Agree on a unit and a direction before
 writing. Both applications must use the same route.
 
 Each side reports an absolute signed 64-bit integer. `Some(0)` means a
-reported zero. `None` withdraws a report. A delivery is open when the two
-optional quantities differ. If nobody reports a delivery, only a separate
-schedule can reveal that it was expected.
+reported zero. `None` withdraws a report. Use `sent_null()` or
+`received_null()` to explicitly report an unknown quantity. A delivery
+is open when the two statements differ. Two null reports agree with one
+another. A null and a missing report differ. A separate schedule is
+needed to detect a delivery that nobody reported.
+
+Use `sent_value()` and `received_value()` for all three states. They return
+`Some(Value::Int(n))`, `Some(Value::Null)` or `None`. The existing numeric
+fields project both nonnumeric states to `None`. The added private flags
+mean that clients constructing `Delivery` with a struct literal must use
+the book's returned deliveries instead.
 
 One successful batch with a net change creates one revision. The last
 edit per side wins. An identical retry returns the existing revision.
@@ -111,7 +119,9 @@ distinct partners among the results.
 The same transaction writes the current reports, an immutable revision
 row containing the final quantities of each changed delivery and a journal
 entry for that revision. Internal nulls in the history represent withdrawn
-quantities. Sealing and compaction preserve the revision rows. The
+quantities. An explicit unknown uses a separate journal tag. Earlier
+books remain readable. Older readers cannot read a journal containing
+the new tag. Sealing and compaction preserve the revision rows. The
 [change feed](../crates/diagonal-store/src/exchanges/changes.rs) uses the
 same transition logic after a successful commit and when replaying on
 open. The caller supplies the reporter's identity and authorization.
