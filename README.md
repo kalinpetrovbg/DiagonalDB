@@ -17,7 +17,7 @@ In a [synthetic benchmark](#read-and-write-costs) with **8,192 partners**,
 the median time to retrieve both reported values for **all 82 mismatched
 pairs** was **32.70 µs**.
 
-[Run the demo](#try-it) · [Explore use cases](#when-it-fits) · [Replay real data](#electricity-interchange) · [Embed in Rust](#rust-api) · [Connect via MCP](#mcp-server) · [See benchmarks](#read-and-write-costs)
+[Run the demo](#try-it) · [Explore use cases](#when-it-fits) · [Replay real data](#electricity-interchange) · [Embed in Rust](#rust-api) · [Connect via MCP](#mcp-server) · [See benchmarks](#read-and-write-costs) · [Roadmap](ROADMAP.md)
 
 ## Try it
 

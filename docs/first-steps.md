@@ -117,6 +117,9 @@ configuration and date.
 
 ## Next experiments
 
+The [project roadmap](../ROADMAP.md) tracks all four phases and their
+acceptance criteria. This guide covers the first eight experiments.
+
 ### 1. Validate the workload on real reports
 
 The [public replay](phase2-reconciliation.md#published-reports) checks
@@ -182,7 +185,8 @@ to `sync_data`. Separate time spent waiting for a group from time writing
 and synchronizing the log. Compare typical and p99 commit times under
 one and four writers. Check the overhead of measurement and verify that
 every successful `Sync` commit still waits for its own record to reach
-the synchronized log.
+the synchronized log. Use the [step 9 decision table](../ROADMAP.md#9-act-on-the-measurements)
+to choose what to test next.
 
 ## What the pilots cover
 
