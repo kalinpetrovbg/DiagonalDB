@@ -83,9 +83,9 @@ perform real synchronization on the same virtual disk. No delay is injected.
 The current version was faster in 15 of 36 matched trials across all
 CPU sets. On two CPUs the median fell from 725 to 699 commits/s and
 median commit p99 rose from 21.0 to 23.1 ms. Across all synchronized
-runs, commit p99 ranged from 6.38 to 70.55 ms. To explain that spread,
-the next experiment needs to separate time spent waiting for a group
-from time spent synchronizing the log.
+runs, commit p99 ranged from 6.38 to 70.55 ms. The
+[follow-up study](sync-commits.md) separates waiting for a group
+from writing and synchronizing the log.
 
 ## Matched comparisons
 
@@ -140,11 +140,13 @@ above can differ. The last two columns count individual comparisons.
 
 ## Reproduction
 
-Use a full Git checkout with the three revisions above, Python 3.10+ and
+Use a full Git checkout with the three storage revisions above and the
+benchmark revision below, Python 3.10+ and
 Docker with a Linux cgroup v2 environment, the `rust:1-slim` image and
-CPUs 0 through 3 available. The driver archives the benchmark at `HEAD`,
-creates temporary stores in the container and disables container networking.
-The published run used [benchmark revision 0f32049](https://github.com/kalinpetrovbg/DiagonalDB/commit/0f320496f342b2cdad3c265449c36998902803ca).
+CPUs 0 through 3 available. The driver pins the published
+[benchmark revision 0f32049](https://github.com/kalinpetrovbg/DiagonalDB/commit/0f320496f342b2cdad3c265449c36998902803ca)
+to keep the CLI compatible with all three storage versions. It creates
+temporary stores in the container and disables container networking.
 Run from the repository root.
 
 ```sh

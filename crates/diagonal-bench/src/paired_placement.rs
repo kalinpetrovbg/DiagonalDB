@@ -9,6 +9,7 @@ use crate::hot::together;
 use crate::workload::{percentile, Rng};
 
 pub(crate) mod pressure;
+pub(crate) mod sync;
 
 const HUBS: usize = 64;
 const PEERS: usize = 128;
@@ -22,6 +23,7 @@ enum Mode {
     Mixed,
     TimedWrites,
     TimedMixed,
+    SyncProfile,
 }
 
 impl Mode {
@@ -40,6 +42,7 @@ struct Samples {
     commits: Vec<f64>,
     reads: Vec<f64>,
     timings: CommitTimings,
+    sync: Vec<sync::Commit>,
 }
 
 #[derive(Clone, Copy)]
@@ -161,6 +164,10 @@ impl Matrix {
         let mut commits = Vec::with_capacity(trace.len() * 2);
         let mut reads = Vec::with_capacity(trace.len().div_ceil(4));
         let mut timings = CommitTimings::default();
+        let mut sync = Vec::new();
+        if mode == Mode::SyncProfile {
+            sync.reserve(trace.len() * 2);
+        }
         let started = Instant::now();
         for (i, &(h, p)) in trace.iter().enumerate() {
             let (hub, peer) = (&self.hubs[h], &self.peers[p]);
@@ -168,12 +175,19 @@ impl Matrix {
                 let start = Instant::now();
                 let mut tx = Tx::new();
                 tx.set(hub, peer, value);
-                if mode.timed() {
-                    self.db.benchmark_commit(tx, &mut timings).unwrap();
+                if mode == Mode::SyncProfile {
+                    let log = self.db.benchmark_sync_commit(tx).unwrap();
+                    let stop = Instant::now();
+                    commits.push((stop - start).as_secs_f64() * 1e6);
+                    sync.push(sync::Commit { start, stop, log });
                 } else {
-                    self.db.commit(tx).unwrap();
+                    if mode.timed() {
+                        self.db.benchmark_commit(tx, &mut timings).unwrap();
+                    } else {
+                        self.db.commit(tx).unwrap();
+                    }
+                    commits.push(start.elapsed().as_secs_f64() * 1e6);
                 }
-                commits.push(start.elapsed().as_secs_f64() * 1e6);
                 if mode.reads() && value == 1 && i % 4 == 0 {
                     let start = Instant::now();
                     let diffs = self.db.diagonal(hub).unwrap();
@@ -191,6 +205,7 @@ impl Matrix {
             commits,
             reads,
             timings,
+            sync,
         }
     }
 }
@@ -299,9 +314,9 @@ mod tests {
     #[test]
     fn profiling_and_reads_preserve_the_single_writer_log() {
         let trace = Pattern::Strided.trace(2, 1, 32);
-        let replay = |mode: Mode| {
+        let replay = |mode: Mode, durability| {
             let dir = BenchDir::new();
-            let matrix = Matrix::load(&dir, Placement::Diagonal, 8);
+            let matrix = Matrix::load_with(&dir, Placement::Diagonal, 8, durability);
             let samples = matrix.worker(&trace[0], mode);
             assert_eq!(samples.commits.len(), 64);
             assert_eq!(samples.reads.len(), if mode.reads() { 8 } else { 0 });
@@ -316,15 +331,17 @@ mod tests {
             assert!(records.values().any(|bytes| !bytes.is_empty()));
             records
         };
-        let reference = replay(Mode::Original);
+        let reference = replay(Mode::Original, Durability::Write);
         for mode in [
             Mode::Writes,
             Mode::Mixed,
             Mode::TimedWrites,
             Mode::TimedMixed,
         ] {
-            assert_eq!(replay(mode), reference);
+            assert_eq!(replay(mode, Durability::Write), reference);
         }
+        assert_eq!(replay(Mode::Mixed, Durability::Sync), reference);
+        assert_eq!(replay(Mode::SyncProfile, Durability::Sync), reference);
     }
 
     #[test]

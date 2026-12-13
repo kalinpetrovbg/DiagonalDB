@@ -213,6 +213,39 @@ def pressure():
     return fig.output()
 
 
+def sync_overlap():
+    rows = read(DOCS / "data/sync-commits.csv")
+    fig = Figure(436, "Whose synchronization overlaps each commit?",
+                 "Share of elapsed commit time during a sync_data call by the same writer, "
+                 "another writer or neither. Both groups include twelve instrumented runs.")
+    fig.text(30, 77, "Share of total commit time across 12 runs per configuration", 18, MUTED)
+    colors = (BLUE, TEAL, GRID)
+    for x, color, label in zip((30, 266, 524), colors,
+                               ("Same writer", "Another writer", "No sync in progress")):
+        fig.rect(x, 100, 19, 19, color, 3)
+        fig.text(x + 28, 116, label)
+    for prefix, top, label in [("", 163, "All commits"), ("tail_", 310, "Slowest 1% in each run")]:
+        fig.text(30, top, label, 21, bold=True)
+        fig.text(1008, top, "Any sync", 17, MUTED, anchor="end")
+        for i, writers in enumerate((1, 4)):
+            subset = [r for r in rows if int(r["writers"]) == writers and r["timed"] == "true"]
+            total, own, overlap = (sum(float(r[prefix + k + "_us"]) for r in subset)
+                                   for k in ("total", "sync", "overlap"))
+            if len(subset) != 12 or not 0 < own <= overlap <= total:
+                raise ValueError(f"Invalid sync data for {writers} writers")
+            x, y = 154, top + 16 + 44*i
+            fig.text(30, y + 23, "1 writer" if writers == 1 else "4 writers", 18)
+            for value, color in zip((own, overlap - own, total - overlap), colors):
+                width = 738 * value / total
+                fig.rect(x, y, width, 33, color)
+                if width > 70:
+                    fig.text(x + width / 2, y + 23, f"{value / total:.2%}", 18,
+                             INK if color == GRID else "#FFFFFF", True, "middle")
+                x += width
+            fig.text(1008, y + 23, f"{overlap / total:.2%}", 19, bold=True, anchor="end")
+    return fig.output()
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true", help="fail if any committed figure is stale")
@@ -221,6 +254,7 @@ if __name__ == "__main__":
         ("warehouse", matrix), ("paired-costs", costs), ("density", density),
         ("snapshot-density", lambda: density(snapshot=True)),
         ("cpu-pressure", pressure),
+        ("sync-overlap", sync_overlap),
     ]:
         path = DOCS / "img" / f"{name}.svg"
         content = render()

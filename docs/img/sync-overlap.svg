@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="436" viewBox="0 0 1040 436" role="img" aria-labelledby="title desc" font-family="Segoe UI, Helvetica, Arial, sans-serif">
+<title id="title">Whose synchronization overlaps each commit?</title>
+<desc id="desc">Share of elapsed commit time during a sync_data call by the same writer, another writer or neither. Both groups include twelve instrumented runs.</desc>
+<rect width="100%" height="100%" fill="#FFFFFF"/>
+<text x="30.00" y="43.00" text-anchor="start" font-size="28" fill="#122C43" font-weight="600">Whose synchronization overlaps each commit?</text>
+<text x="30.00" y="77.00" text-anchor="start" font-size="18" fill="#425C70" font-weight="400">Share of total commit time across 12 runs per configuration</text>
+<rect x="30.00" y="100.00" width="19.00" height="19.00" rx="3" fill="#325BAB"/>
+<text x="58.00" y="116.00" text-anchor="start" font-size="17" fill="#122C43" font-weight="400">Same writer</text>
+<rect x="266.00" y="100.00" width="19.00" height="19.00" rx="3" fill="#00776D"/>
+<text x="294.00" y="116.00" text-anchor="start" font-size="17" fill="#122C43" font-weight="400">Another writer</text>
+<rect x="524.00" y="100.00" width="19.00" height="19.00" rx="3" fill="#D5E1E9"/>
+<text x="552.00" y="116.00" text-anchor="start" font-size="17" fill="#122C43" font-weight="400">No sync in progress</text>
+<text x="30.00" y="163.00" text-anchor="start" font-size="21" fill="#122C43" font-weight="600">All commits</text>
+<text x="1008.00" y="163.00" text-anchor="end" font-size="17" fill="#425C70" font-weight="400">Any sync</text>
+<text x="30.00" y="202.00" text-anchor="start" font-size="18" fill="#122C43" font-weight="400">1 writer</text>
+<rect x="154.00" y="179.00" width="734.69" height="33.00" rx="0" fill="#325BAB"/>
+<text x="521.34" y="202.00" text-anchor="middle" font-size="18" fill="#FFFFFF" font-weight="600">99.55%</text>
+<rect x="888.69" y="179.00" width="0.00" height="33.00" rx="0" fill="#00776D"/>
+<rect x="888.69" y="179.00" width="3.31" height="33.00" rx="0" fill="#D5E1E9"/>
+<text x="1008.00" y="202.00" text-anchor="end" font-size="19" fill="#122C43" font-weight="600">99.55%</text>
+<text x="30.00" y="246.00" text-anchor="start" font-size="18" fill="#122C43" font-weight="400">4 writers</text>
+<rect x="154.00" y="223.00" width="185.77" height="33.00" rx="0" fill="#325BAB"/>
+<text x="246.88" y="246.00" text-anchor="middle" font-size="18" fill="#FFFFFF" font-weight="600">25.17%</text>
+<rect x="339.77" y="223.00" width="543.04" height="33.00" rx="0" fill="#00776D"/>
+<text x="611.29" y="246.00" text-anchor="middle" font-size="18" fill="#FFFFFF" font-weight="600">73.58%</text>
+<rect x="882.80" y="223.00" width="9.20" height="33.00" rx="0" fill="#D5E1E9"/>
+<text x="1008.00" y="246.00" text-anchor="end" font-size="19" fill="#122C43" font-weight="600">98.75%</text>
+<text x="30.00" y="310.00" text-anchor="start" font-size="21" fill="#122C43" font-weight="600">Slowest 1% in each run</text>
+<text x="1008.00" y="310.00" text-anchor="end" font-size="17" fill="#425C70" font-weight="400">Any sync</text>
+<text x="30.00" y="349.00" text-anchor="start" font-size="18" fill="#122C43" font-weight="400">1 writer</text>
+<rect x="154.00" y="326.00" width="737.41" height="33.00" rx="0" fill="#325BAB"/>
+<text x="522.70" y="349.00" text-anchor="middle" font-size="18" fill="#FFFFFF" font-weight="600">99.92%</text>
+<rect x="891.41" y="326.00" width="0.00" height="33.00" rx="0" fill="#00776D"/>
+<rect x="891.41" y="326.00" width="0.59" height="33.00" rx="0" fill="#D5E1E9"/>
+<text x="1008.00" y="349.00" text-anchor="end" font-size="19" fill="#122C43" font-weight="600">99.92%</text>
+<text x="30.00" y="393.00" text-anchor="start" font-size="18" fill="#122C43" font-weight="400">4 writers</text>
+<rect x="154.00" y="370.00" width="72.51" height="33.00" rx="0" fill="#325BAB"/>
+<text x="190.25" y="393.00" text-anchor="middle" font-size="18" fill="#FFFFFF" font-weight="600">9.82%</text>
+<rect x="226.51" y="370.00" width="662.44" height="33.00" rx="0" fill="#00776D"/>
+<text x="557.73" y="393.00" text-anchor="middle" font-size="18" fill="#FFFFFF" font-weight="600">89.76%</text>
+<rect x="888.95" y="370.00" width="3.05" height="33.00" rx="0" fill="#D5E1E9"/>
+<text x="1008.00" y="393.00" text-anchor="end" font-size="19" fill="#122C43" font-weight="600">99.59%</text>
+</svg>

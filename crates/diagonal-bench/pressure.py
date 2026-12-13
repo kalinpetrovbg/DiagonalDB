@@ -5,7 +5,8 @@ import io
 import subprocess
 import tarfile
 
-# Use a single benchmark driver with three immutable versions of the storage engine.
+# Keep the original CLI compatible with all three historical storage APIs.
+DRIVER = "0f320496f342b2cdad3c265449c36998902803ca"
 STORES = {
     "before": "ded551a3f2b2f5060c42dcd04697020e5047ebe0",
     "retry": "7e1feabdc06562286994379a94dd3cace4bc3601",
@@ -45,7 +46,7 @@ def inputs(quick):
             info.size = len(payload)
             tar.addfile(info, io.BytesIO(payload))
 
-        add("driver.tar", archive("HEAD", "Cargo.toml", "Cargo.lock", "LICENSE",
+        add("driver.tar", archive(DRIVER, "Cargo.toml", "Cargo.lock", "LICENSE",
                                   "crates/diagonal-core", "crates/diagonal-bench", "crates/diagonal-mcp"))
         for name, revision in STORES.items():
             add(f"{name}.tar", archive(revision, "crates/diagonal-store"))

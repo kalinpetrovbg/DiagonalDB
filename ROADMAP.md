@@ -6,15 +6,15 @@ DiagonalDB answers this in one query for
 goal is to answer the same question across repeated deliveries, late
 reports and corrections while the database maintains the list of differences.
 
-**[Step 8](#8-explain-slow-synchronized-commits) comes next.** It investigates
-slow commits in the default `Sync` mode. Its findings guide
-[step 9](#9-act-on-the-measurements). Work on the
+**[Step 9](#9-act-on-the-measurements) comes next.** Test whether sharing
+each log synchronization across more records helps concurrent writers
+without delaying a lone writer. Work on the
 [delivery examples and expected answers](#phase-2-two-sided-reconciliation)
 can start now.
 
 | Phase | Steps | Status | What we want to learn |
 |---|---|---|---|
-| [1. Performance and reliability](#phase-1-performance-and-reliability) | 1–11 | 1–7 complete, 8 next, 9 conditional, 10–11 planned | How much traffic can one machine handle, and what survives a crash? |
+| [1. Performance and reliability](#phase-1-performance-and-reliability) | 1–11 | 1–8 complete, 9 next, 10–11 planned | How much traffic can one machine handle, and what survives a crash? |
 | [2. Two-sided reconciliation](#phase-2-two-sided-reconciliation) | 12–16 | Planned | When does a computed diagonal save work for a real application? |
 | [3. A public release](#phase-3-a-public-release) | 17–22 | Proposed for v1.0 | Can a team deploy and use DiagonalDB from its own application? |
 | [4. Distributed storage](#phase-4-distributed-storage) | 23–26 | Longer term | Can we preserve the same answers across nodes and failures? |
@@ -38,13 +38,17 @@ here and record the decision, including any reason to change course.
 
 ### 8. Explain slow synchronized commits
 
-Run the [measurement protocol](docs/first-steps.md#8-explain-slow-synchronized-commits)
-with one and four writers. For each group, count the records and calls to
-`sync_data`. Measure waiting, writing and synchronizing separately. Publish
-median and p99 commit latency, throughput and the cost of the timers.
-Check that each successful `Sync` commit waited for its own log record.
+**Complete.** The [48 trials](docs/sync-commits.md) separated group waits,
+writes and synchronization. With four writers each `sync_data` call
+covered 2.32 records on average. A call was in progress during 99.59%
+of the time spent in the slowest 1% of commits. All 24,576 profiled
+commits waited for a synchronized prefix covering their own record.
 
 ### 9. Act on the measurements
+
+Start by repeating the ordinary `Sync` workload on representative storage.
+The [control p99](docs/sync-commits.md#cost-of-profiling) varied widely on
+the virtual disk. The first candidate is larger groups under contention.
 
 | Finding from step 8 | What to try |
 |---|---|

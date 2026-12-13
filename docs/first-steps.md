@@ -101,14 +101,16 @@ cargo run --release --locked -p diagonal-bench -- density --snapshot --quick
 cargo run --release --locked -p diagonal-bench -- density --policy --quick
 cargo run --release --locked -p diagonal-bench -- paired-placement --quick
 cargo run --release --locked -p diagonal-bench -- paired-placement --contention --quick
+cargo run --release --locked -p diagonal-bench -- paired-sync --quick
 cargo run --release --locked -p diagonal-bench -- interchange
 python docs/figures.py --check
 python docs/check_experiments.py --check
 python docs/check_contention.py --check
 python docs/check_pressure.py --check
+python docs/check_sync.py --check
 ```
 
-The final four commands use Python 3.10+ and the standard library. The quick
+The final five commands use Python 3.10+ and the standard library. The quick
 runs check correctness on small inputs. Use the [full protocol](paired-matrix.md#reproduce-the-measurements)
 for timing. The committed [baseline](data/paired.csv), [density](data/density.csv)
 and [single-snapshot](data/snapshot-density.csv) files are historical
@@ -180,13 +182,12 @@ CPU per commit in nine. The default `Sync` mode showed no consistent gain.
 
 ### 8. Explain slow synchronized commits
 
-Measure how many records share each log synchronization and count calls
-to `sync_data`. Separate time spent waiting for a group from time writing
-and synchronizing the log. Compare typical and p99 commit times under
-one and four writers. Check the overhead of measurement and verify that
-every successful `Sync` commit still waits for its own record to reach
-the synchronized log. Use the [step 9 decision table](../ROADMAP.md#9-act-on-the-measurements)
-to choose what to test next.
+The [synchronized commit study](sync-commits.md) counts records per
+`sync_data` call and separates waiting, writing and synchronization.
+It compares median and p99 latency with one and four writers, repeats
+each workload without internal timers and checks the synchronized log
+position for every profiled commit. The [step 9 decision table](../ROADMAP.md#9-act-on-the-measurements)
+connects the findings to the next experiment.
 
 ## What the pilots cover
 
