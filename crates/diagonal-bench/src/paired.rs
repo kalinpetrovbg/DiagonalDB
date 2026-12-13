@@ -39,7 +39,7 @@ fn scan(db: &Store, name: &str) -> Vec<Difference> {
     diffs
 }
 
-fn latency(n: usize, mut f: impl FnMut(usize)) -> (f64, f64) {
+pub(super) fn latency(n: usize, mut f: impl FnMut(usize)) -> (f64, f64) {
     let mut samples = Vec::with_capacity(n);
     for i in 0..n {
         let start = Instant::now();
@@ -148,7 +148,7 @@ pub fn run(scale: usize) {
 
 /// A shuffled rank per peer lets each successive fraction include all the
 /// earlier differences. Different hubs do not systematically hit the same lanes.
-fn ranks(width: usize, run: usize, hub: usize) -> Vec<usize> {
+pub(super) fn ranks(width: usize, run: usize, hub: usize) -> Vec<usize> {
     let mut rng = Rng::new((run as u64) << 32 | hub as u64);
     let mut ranks: Vec<_> = (0..width).collect();
     for i in (1..width).rev() {
