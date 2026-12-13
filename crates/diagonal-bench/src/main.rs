@@ -17,6 +17,7 @@
 //! cargo run --release -p diagonal-bench -- paired-placement --contention # compare commit stages with and without readers
 //! cargo run --release -p diagonal-bench -- paired-pressure 101 independent sync # one isolated Linux CPU trial
 //! cargo run --release -p diagonal-bench -- paired-sync # profile synchronized group commits
+//! cargo run --release -p diagonal-bench -- capacity 1 # one million paired reports on Linux
 //! cargo run --release -p diagonal-bench -- interchange # replay public hourly electricity reports
 //! cargo run --release -p diagonal-bench -- pilot    # replay warehouse statements and check the index
 //! cargo run --release -p diagonal-bench -- density  # paired read costs at different mismatch rates (CSV)
@@ -29,6 +30,7 @@
 //!
 //! The density and paired-placement experiments print CSV.
 
+mod capacity;
 mod density_policy;
 mod engine;
 mod fault;
@@ -541,6 +543,13 @@ fn main() {
     if args.first().is_some_and(|arg| arg == "paired-pressure") {
         if let Err(e) = paired_placement::pressure::run(&args[1..]) {
             eprintln!("paired-pressure: {e}");
+            std::process::exit(1);
+        }
+        return;
+    }
+    if args.first().is_some_and(|arg| arg == "capacity") {
+        if let Err(e) = capacity::run(&args[1..]) {
+            eprintln!("capacity: {e}");
             std::process::exit(1);
         }
         return;
