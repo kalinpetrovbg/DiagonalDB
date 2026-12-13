@@ -108,9 +108,10 @@ python docs/check_experiments.py --check
 python docs/check_contention.py --check
 python docs/check_pressure.py --check
 python docs/check_sync.py --check
+python docs/check_groups.py --check
 ```
 
-The final five commands use Python 3.10+ and the standard library. The quick
+The final six commands use Python 3.10+ and the standard library. The quick
 runs check correctness on small inputs. Use the [full protocol](paired-matrix.md#reproduce-the-measurements)
 for timing. The committed [baseline](data/paired.csv), [density](data/density.csv)
 and [single-snapshot](data/snapshot-density.csv) files are historical
@@ -120,7 +121,7 @@ configuration and date.
 ## Next experiments
 
 The [project roadmap](../ROADMAP.md) tracks all four phases and their
-acceptance criteria. This guide covers the first eight experiments.
+acceptance criteria. This guide covers the first nine experiments.
 
 ### 1. Validate the workload on real reports
 
@@ -186,8 +187,15 @@ The [synchronized commit study](sync-commits.md) counts records per
 `sync_data` call and separates waiting, writing and synchronization.
 It compares median and p99 latency with one and four writers, repeats
 each workload without internal timers and checks the synchronized log
-position for every profiled commit. The [step 9 decision table](../ROADMAP.md#9-act-on-the-measurements)
-connects the findings to the next experiment.
+position for every profiled commit. The [step 9 decision](../ROADMAP.md#9-act-on-the-measurements)
+records the result of testing larger groups.
+
+### 9. Try larger groups
+
+The [grouping experiment](sync-groups.md) compares a 100 µs window
+after a contended wait with two unchanged runs per workload. Its
+decision rule accounts for the variation between the control runs.
+The separate profiling runs count synchronized records and calls.
 
 ## What the pilots cover
 

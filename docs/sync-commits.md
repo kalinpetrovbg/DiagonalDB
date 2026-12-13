@@ -105,13 +105,11 @@ time by whose sync call was active, independently of the stage breakdown.
 
 ## What to try next
 
-For [step 9](../ROADMAP.md#9-act-on-the-measurements), repeat the control
-on representative storage to establish how much p99 varies. Test whether
-more concurrent records can share each synchronization without delaying
-a lone writer. Compare call counts in profiled runs and evaluate latency
-and throughput on fresh runs with internal timers off. Keep the existing
-policy if the change cannot beat the variation in the control. This
-study leaves group formation and the default durability unchanged.
+The [follow-up experiment](sync-groups.md) repeats the ordinary control
+twice per workload on a Docker volume, then evaluates a candidate that
+allows more concurrent records to share each synchronization. The
+decision uses runs with internal timers off. Separate profiling runs
+measure group sizes. Both studies retain the default durability.
 
 ## Checking each commit
 

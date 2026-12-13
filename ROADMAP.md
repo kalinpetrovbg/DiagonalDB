@@ -6,15 +6,15 @@ DiagonalDB answers this in one query for
 goal is to answer the same question across repeated deliveries, late
 reports and corrections while the database maintains the list of differences.
 
-**[Step 9](#9-act-on-the-measurements) comes next.** Test whether sharing
-each log synchronization across more records helps concurrent writers
-without delaying a lone writer. Work on the
+**[Step 10](#10-stress-recovery-during-concurrent-edits) comes next.**
+Check recovery when a process stops during a commit, seal or compaction.
+Work on the
 [delivery examples and expected answers](#phase-2-two-sided-reconciliation)
 can start now.
 
 | Phase | Steps | Status | What we want to learn |
 |---|---|---|---|
-| [1. Performance and reliability](#phase-1-performance-and-reliability) | 1–11 | 1–8 complete, 9 next, 10–11 planned | How much traffic can one machine handle, and what survives a crash? |
+| [1. Performance and reliability](#phase-1-performance-and-reliability) | 1–11 | 1–9 complete, 10 next, 11 planned | How much traffic can one machine handle, and what survives a crash? |
 | [2. Two-sided reconciliation](#phase-2-two-sided-reconciliation) | 12–16 | Planned | When does a computed diagonal save work for a real application? |
 | [3. A public release](#phase-3-a-public-release) | 17–22 | Proposed for v1.0 | Can a team deploy and use DiagonalDB from its own application? |
 | [4. Distributed storage](#phase-4-distributed-storage) | 23–26 | Longer term | Can we preserve the same answers across nodes and failures? |
@@ -46,22 +46,12 @@ commits waited for a synchronized prefix covering their own record.
 
 ### 9. Act on the measurements
 
-Start by repeating the ordinary `Sync` workload on representative storage.
-The [control p99](docs/sync-commits.md#cost-of-profiling) varied widely on
-the virtual disk. The first candidate is larger groups under contention.
-
-| Finding from step 8 | What to try |
-|---|---|
-| Many small groups spend most of their time synchronizing | Test sharing a synchronization across more waiting writers. Measure the extra delay for a lone writer. |
-| Writers spend most of their time waiting for a group | Trace lock ownership and wakeups. Test a shorter handoff between group writers. |
-| Disk variability hides the effect, or no change helps consistently | Repeat on representative storage, publish the limits and keep the current implementation. |
-
-Before tuning, set a target for p99 latency and an acceptable throughput
-range for the workload. Compare the candidate and baseline on fresh,
-matched runs with internal stage timers disabled. Keep a change only if
-it meets those targets and passes the durability and correctness checks.
-Preserve `Sync` as the default. A documented decision to stop tuning
-closes step 9.
+**Complete. Keep the existing group commit policy.** The
+[grouping experiment](docs/sync-groups.md) tested an extra 100 µs after
+contention. The median throughput gain with four writers was 9.3%, below
+the 15% target. Commit p99 improved in seven of twelve cases. Control
+variation exceeded the apparent p99 gain. The experimental delay was
+removed and `Sync` remains the default.
 
 ### 10. Stress recovery during concurrent edits
 
