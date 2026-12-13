@@ -6,16 +6,13 @@ DiagonalDB answers this in one query for
 goal is to answer the same question across repeated deliveries, late
 reports and corrections while the database maintains the list of differences.
 
-**[Step 11](#11-establish-single-machine-capacity) comes next.**
-Measure the largest dataset a single machine can load, reopen and verify.
-Work on the
-[delivery examples and expected answers](#phase-2-two-sided-reconciliation)
-can start now.
+**[Step 12](#12-keep-pair-history-across-deliveries-and-periods) comes next.**
+Keep individual exchanges distinguishable when their daily totals agree.
 
 | Phase | Steps | Status | What we want to learn |
 |---|---|---|---|
-| [1. Performance and reliability](#phase-1-performance-and-reliability) | 1–11 | 1–10 complete, 11 next | How much traffic can one machine handle, and what survives a crash? |
-| [2. Two-sided reconciliation](#phase-2-two-sided-reconciliation) | 12–16 | Planned | When does a computed diagonal save work for a real application? |
+| [1. Performance and reliability](#phase-1-performance-and-reliability) | 1–11 | Initial measurements complete | How much traffic can one machine handle, and what survives a crash? |
+| [2. Two-sided reconciliation](#phase-2-two-sided-reconciliation) | 12–16 | 12 next | When does a computed diagonal save work for a real application? |
 | [3. A public release](#phase-3-a-public-release) | 17–22 | Proposed for v1.0 | Can a team deploy and use DiagonalDB from its own application? |
 | [4. Distributed storage](#phase-4-distributed-storage) | 23–26 | Longer term | Can we preserve the same answers across nodes and failures? |
 
@@ -63,11 +60,10 @@ write and maintenance. Power loss remains a separate test.
 
 ### 11. Establish single-machine capacity
 
-Scale from one million toward one billion stored reports. Separate live
-reports from repeated updates to the same pair. At each size publish
-memory, disk use, write throughput, p99 read and commit latency, and time
-to reopen. Verify the results against an independent model. Report the
-largest verified dataset, the hardware and the first limiting resource.
+The [capacity study](docs/capacity.md) verified up to 20 million live
+reports after reopening. The current row index and in-memory values
+require at least 40 GB for a billion reports. Testing that scale remains
+open pending a larger machine or a change to how the engine loads tiles.
 
 ## Phase 2. Two-sided reconciliation
 

@@ -109,9 +109,10 @@ python docs/check_contention.py --check
 python docs/check_pressure.py --check
 python docs/check_sync.py --check
 python docs/check_groups.py --check
+python docs/check_capacity.py --check
 ```
 
-The final six commands use Python 3.10+ and the standard library. The quick
+The final seven commands use Python 3.10+ and the standard library. The quick
 runs check correctness on small inputs. Use the [full protocol](paired-matrix.md#reproduce-the-measurements)
 for timing. The committed [baseline](data/paired.csv), [density](data/density.csv)
 and [single-snapshot](data/snapshot-density.csv) files are historical
@@ -121,7 +122,7 @@ configuration and date.
 ## Next experiments
 
 The [project roadmap](../ROADMAP.md) tracks all four phases and their
-acceptance criteria. This guide covers the first ten experiments.
+acceptance criteria. This guide covers the first eleven experiments.
 
 ### 1. Validate the workload on real reports
 
@@ -202,6 +203,12 @@ The separate profiling runs count synchronized records and calls.
 The [process test](process-recovery.md) checks recovery after stopping
 a dedicated child during writes, seals and compaction. Each case verifies
 the recorded acknowledgements and both endpoints before writing again.
+
+### 11. Measure single-machine capacity
+
+The [capacity test](capacity.md) separates bulk loading from corrections
+to existing pairs. It records process memory, files, tail latency and
+reopen time. Every published size passes a full check after reopening.
 
 ## What the pilots cover
 
