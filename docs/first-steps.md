@@ -121,7 +121,7 @@ configuration and date.
 ## Next experiments
 
 The [project roadmap](../ROADMAP.md) tracks all four phases and their
-acceptance criteria. This guide covers the first nine experiments.
+acceptance criteria. This guide covers the first ten experiments.
 
 ### 1. Validate the workload on real reports
 
@@ -196,6 +196,12 @@ The [grouping experiment](sync-groups.md) compares a 100 µs window
 after a contended wait with two unchanged runs per workload. Its
 decision rule accounts for the variation between the control runs.
 The separate profiling runs count synchronized records and calls.
+
+### 10. Recover interrupted writes and maintenance
+
+The [process test](process-recovery.md) checks recovery after stopping
+a dedicated child during writes, seals and compaction. Each case verifies
+the recorded acknowledgements and both endpoints before writing again.
 
 ## What the pilots cover
 

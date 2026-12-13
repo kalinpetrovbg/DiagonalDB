@@ -6,15 +6,15 @@ DiagonalDB answers this in one query for
 goal is to answer the same question across repeated deliveries, late
 reports and corrections while the database maintains the list of differences.
 
-**[Step 10](#10-stress-recovery-during-concurrent-edits) comes next.**
-Check recovery when a process stops during a commit, seal or compaction.
+**[Step 11](#11-establish-single-machine-capacity) comes next.**
+Measure the largest dataset a single machine can load, reopen and verify.
 Work on the
 [delivery examples and expected answers](#phase-2-two-sided-reconciliation)
 can start now.
 
 | Phase | Steps | Status | What we want to learn |
 |---|---|---|---|
-| [1. Performance and reliability](#phase-1-performance-and-reliability) | 1–11 | 1–9 complete, 10 next, 11 planned | How much traffic can one machine handle, and what survives a crash? |
+| [1. Performance and reliability](#phase-1-performance-and-reliability) | 1–11 | 1–10 complete, 11 next | How much traffic can one machine handle, and what survives a crash? |
 | [2. Two-sided reconciliation](#phase-2-two-sided-reconciliation) | 12–16 | Planned | When does a computed diagonal save work for a real application? |
 | [3. A public release](#phase-3-a-public-release) | 17–22 | Proposed for v1.0 | Can a team deploy and use DiagonalDB from its own application? |
 | [4. Distributed storage](#phase-4-distributed-storage) | 23–26 | Longer term | Can we preserve the same answers across nodes and failures? |
@@ -55,12 +55,11 @@ removed and `Sync` remains the default.
 
 ### 10. Stress recovery during concurrent edits
 
-Extend the [existing recovery tests](docs/phase1-engine.md#verification)
-by stopping a writer process during commits, seals and compaction. Track
-acknowledged transactions outside that process. After each restart, verify
-that recovery includes every acknowledged `Sync` transaction, applies
-each batch atomically and reproduces both endpoints' counts and lists
-from the recovered reports. Document the failure points tested.
+**Complete.** The [process recovery test](docs/process-recovery.md)
+stops a writer at eight checkpoints during commits, seals and compaction.
+All acknowledged batches survived. The reports, counts and differences
+matched the independent model after reopening and again after a new
+write and maintenance. Power loss remains a separate test.
 
 ### 11. Establish single-machine capacity
 

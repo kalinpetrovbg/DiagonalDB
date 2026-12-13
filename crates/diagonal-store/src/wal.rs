@@ -271,10 +271,14 @@ impl Wal {
             let buf = std::mem::take(&mut st.buf);
             let target = st.appended;
             drop(st);
+            #[cfg(test)]
+            crate::recovery::checkpoint("commit-before-write");
             let res = {
                 let mut f = lock(&self.file);
                 probe.write(|| f.write_all(&buf)).and_then(|()| {
                     if sync {
+                        #[cfg(test)]
+                        crate::recovery::checkpoint("commit-before-sync");
                         probe.sync(target, || f.sync_data())
                     } else {
                         Ok(())
@@ -285,6 +289,8 @@ impl Wal {
             st.flushing = false;
             match res {
                 Ok(()) => {
+                    #[cfg(test)]
+                    crate::recovery::checkpoint("commit-after-sync");
                     st.written = target;
                     if sync {
                         st.synced = target;

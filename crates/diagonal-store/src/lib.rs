@@ -18,6 +18,8 @@ mod codec;
 mod error;
 mod executor;
 mod lane;
+#[cfg(test)]
+mod recovery;
 mod snapshot;
 mod store;
 mod tile;
