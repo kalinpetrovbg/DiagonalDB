@@ -44,7 +44,13 @@ pub(crate) fn run(args: &[String]) -> Result<(), String> {
     let cpus = std::thread::available_parallelism().map_err(|e| e.to_string())?;
     let dir = BenchDir::new();
     let matrix = Matrix::load_with(&dir, Placement::Diagonal, LANES, durability);
-    let cycles = if quick { 128 } else { 2048 };
+    // Keep a quarter of every writer's trace for the disk-synchronized
+    // group. Each worker has its own RNG, independent of trace length.
+    let cycles = match (quick, durability) {
+        (true, _) => 128,
+        (false, Durability::Sync) => 512,
+        _ => 2048,
+    };
     let trace = pattern.trace(seed as usize, WRITERS, cycles);
     // Record a stable checksum of the ordered edits, independent of scheduling.
     let checksum = trace.iter().flatten().fold(0_u64, |sum, &(h, p)| {
@@ -84,6 +90,18 @@ pub(crate) fn run(args: &[String]) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sync_uses_the_same_prefix_for_each_worker() {
+        for pattern in [Pattern::Independent, Pattern::Strided, Pattern::Hot] {
+            let long = pattern.trace(101, WRITERS, 2048);
+            let short = pattern.trace(101, WRITERS, 512);
+            for (edits, prefix) in long.iter().zip(short) {
+                assert_eq!(prefix.len(), 128);
+                assert!(edits.starts_with(&prefix));
+            }
+        }
+    }
 
     #[test]
     fn cpu_accounting_requires_the_total_in_microseconds() {
