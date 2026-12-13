@@ -13,6 +13,7 @@
 //! # Ok::<(), diagonal_store::Error>(())
 //! ```
 
+pub mod agents;
 mod catalog;
 mod codec;
 mod error;

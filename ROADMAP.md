@@ -8,17 +8,17 @@ query rather than reconciliation logic duplicated across agents. The
 [exchange book](docs/exchanges.md) and [operator comparison](docs/operator-workflow.md)
 establish the existing numeric foundation, not an AI performance claim.
 
-**[Step 20A](#phase-3a-ai-agents-first-reconciliation-engine) comes next.**
-Validate a minimal agent contract model and its competitive advantage
-before expanding to distributed storage. The interactive web matrix is
-optional and deferred until after the agent validation gate.
+**[Step 20D](#20d-real-time-agent-subscriptions-p0) comes next.**
+Add bounded, resumable notifications to the [agent contract model](docs/agent-contracts.md).
+Keep the interactive matrix deferred. Public release and distributed
+storage still depend on the 20G and 20H decision gate.
 
 | Phase | Steps | Status | What we want to learn |
 |---|---|---|---|
 | [1. Performance and reliability](#phase-1-performance-and-reliability) | 1–11 | Initial measurements complete | How much traffic can one machine handle, and what survives a crash? |
 | [2. Two-sided reconciliation](#phase-2-two-sided-reconciliation) | 12–16 | Complete for the first workflow | When does a computed diagonal save work for a real application? |
 | [3. Client foundations and public release](#phase-3-a-public-release) | 17–22 | 17–20 complete; 21 deferred, 22 gated | Can an agent application deploy and use DiagonalDB safely? |
-| [3A. AI Agents-First reconciliation](#phase-3a-ai-agents-first-reconciliation-engine) | 20A–20H | Planned; highest priority | Does native reconciliation outperform or simplify equivalent agent workflows? |
+| [3A. AI Agents-First reconciliation](#phase-3a-ai-agents-first-reconciliation-engine) | 20A–20H | 20A–20C complete locally, 20D next | Does native reconciliation outperform or simplify equivalent agent workflows? |
 | [4. Distributed storage](#phase-4-distributed-storage) | 23–26 | Gated on agent validation | Can we preserve the same answers across nodes and failures? |
 
 The sequence can change as we learn. When a step closes, link its evidence
@@ -137,13 +137,15 @@ The web matrix is an optional diagnostic tool, not the primary interface.
 
 ## Phase 3A. AI Agents-First reconciliation engine
 
-**Planned.** Start with a minimal deterministic contract model, reuse the
-paired invariant wherever possible, and let evidence decide whether a
-new storage representation is needed. The current exchange book is numeric,
-and its subscriptions are embedded Rust only. Do not silently change its
-public semantics or on-disk format.
+The [agent book](docs/agent-contracts.md) reuses the paired invariant in
+a separate directory. The numeric exchange book keeps its public semantics
+and on-disk format. Its subscriptions remain embedded Rust only.
 
 ### 20A. Agent identity and registry (P0)
+
+**Complete on loopback.** The [two-tenant test](crates/diagonal-server/tests/network.rs)
+checks bound identities, roles, denied operations and a restart with a
+rotated key. Credentials are provisioned locally.
 
 Define stable, tenant-scoped agent identities independently of process
 instances, authenticated reporter identity, contract ownership and
@@ -155,6 +157,10 @@ impersonation, cross-tenant access and unauthorized updates. Restart
 without losing identities or authorization state.
 
 ### 20B. Agent-to-agent contracts (P0)
+
+**Complete for exact-v1.** The [transition rules](docs/agent-contracts.md#transition-rules)
+and [executable example](crates/diagonal-store/examples/agents.rs)
+cover optional deadlines, corrections and durable retry receipts.
 
 Model a contract with a tenant, unique task/contract ID, requester,
 executor, expected typed outcome, reported outcome, deadline (optional),
@@ -170,6 +176,10 @@ late acknowledgements, explicit corrections and deadline transitions.
 Preserve existing delivery behavior and test compatibility.
 
 ### 20C. Native conflict detection (P0)
+
+**Complete for the local model.** The [independent replay](crates/diagonal-store/tests/agents.rs)
+compared 1,152 snapshots across sparse and dense traces. Every tested
+list and affected-peer count matched. These are correctness results.
 
 Atomically maintain the two statements, revision, per-agent unresolved
 contract index and counts of affected peers and open contracts. Return

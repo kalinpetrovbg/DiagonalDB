@@ -1,5 +1,8 @@
-//! Local TCP service. One authenticated site per connection.
+//! Local TCP service. One authenticated principal per connection.
+mod agents;
 mod query;
+
+use diagonal_store::agents::{AgentBook, Identity};
 
 use diagonal_store::exchanges::ExchangeBook;
 use std::collections::BTreeMap;
@@ -10,14 +13,26 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-type Keys = BTreeMap<String, String>;
+#[derive(Clone, Eq, PartialEq, Ord, PartialOrd)]
+enum Principal {
+    Site(String),
+    Agent(Identity),
+}
+
+enum Backend {
+    Deliveries(Box<ExchangeBook>),
+    Agents(Box<AgentBook>),
+}
+
+type Keys = BTreeMap<Principal, String>;
 const MAX_LINE: u64 = 1024;
 const MAX_CONNECTIONS: usize = 32;
-const USAGE: &str = "diagonal-server --data DIRECTORY --keys FILE [--listen 127.0.0.1:7654]";
+const USAGE: &str =
+    "diagonal-server --data DIRECTORY --keys FILE [--agents] [--listen 127.0.0.1:7654]";
 
 struct Server {
     keys: Keys,
-    book: Mutex<ExchangeBook>,
+    book: Mutex<Backend>,
     _lock: File,
 }
 
@@ -25,19 +40,27 @@ fn token(s: &str) -> bool {
     s.len() == 64 && s.bytes().all(|c| c.is_ascii_hexdigit())
 }
 
-fn keys(text: &str) -> Result<Keys, &'static str> {
+fn principal(path: &[&str]) -> Option<Principal> {
+    match path {
+        [site] if query::identifier(site) => Some(Principal::Site(site.to_string())),
+        [tenant, agent] => Identity::new(tenant, agent).ok().map(Principal::Agent),
+        _ => None,
+    }
+}
+
+fn keys(text: &str, agent_mode: bool) -> Result<Keys, &'static str> {
     let mut keys = Keys::new();
+    let mut used = std::collections::BTreeSet::new();
     for line in text.lines().filter(|s| !s.trim().is_empty()) {
         let fields: Vec<_> = line.split_ascii_whitespace().collect();
-        let [site, key] = fields.as_slice() else {
-            return Err("invalid key file");
-        };
-        if !query::identifier(site)
+        let (key, path) = fields.split_last().ok_or("invalid key file")?;
+        let name = principal(path).ok_or("invalid principal")?;
+        if matches!(name, Principal::Agent(_)) != agent_mode
             || !token(key)
-            || keys.values().any(|k| k == key)
-            || keys.insert(site.to_string(), key.to_string()).is_some()
+            || !used.insert(*key)
+            || keys.insert(name, key.to_string()).is_some()
         {
-            return Err("invalid or duplicate site or key");
+            return Err("invalid or duplicate principal or key");
         }
     }
     if keys.is_empty() {
@@ -46,15 +69,15 @@ fn keys(text: &str) -> Result<Keys, &'static str> {
     Ok(keys)
 }
 
-fn authenticate<'a>(keys: &'a Keys, request: &str) -> Option<&'a str> {
+fn authenticate<'a>(keys: &'a Keys, request: &str) -> Option<&'a Principal> {
     let words: Vec<_> = request.split_ascii_whitespace().collect();
-    let ["AUTH", site, key] = words.as_slice() else {
+    let ["AUTH", path @ .., key] = words.as_slice() else {
         return None;
     };
     if !token(key) {
         return None;
     }
-    let (name, expected) = keys.get_key_value(*site)?;
+    let (name, expected) = keys.get_key_value(&principal(path)?)?;
     let diff = key
         .bytes()
         .zip(expected.bytes())
@@ -80,7 +103,8 @@ fn serve(server: &Server, mut stream: TcpStream) -> io::Result<()> {
     stream.set_write_timeout(Some(Duration::from_secs(10)))?;
     stream.set_nodelay(true)?;
     let mut input = BufReader::new(stream.try_clone()?);
-    let Some(site) = receive(&mut input)?.and_then(|line| authenticate(&server.keys, &line)) else {
+    let Some(principal) = receive(&mut input)?.and_then(|line| authenticate(&server.keys, &line))
+    else {
         return stream.write_all(b"ERR AUTH\n");
     };
     stream.write_all(b"OK 0 0 0\n")?;
@@ -88,7 +112,11 @@ fn serve(server: &Server, mut stream: TcpStream) -> io::Result<()> {
     while let Some(line) = receive(&mut input)? {
         // Release the book before sending anything to a possibly slow peer.
         let result = match server.book.lock() {
-            Ok(mut book) => query::execute(&mut book, site, &line),
+            Ok(mut book) => match (&mut *book, principal) {
+                (Backend::Deliveries(db), Principal::Site(site)) => query::execute(db, site, &line),
+                (Backend::Agents(db), Principal::Agent(who)) => agents::execute(db, who, &line),
+                _ => Err("AUTH"),
+            },
             Err(_) => Err("STORAGE"),
         };
         match result {
@@ -102,9 +130,11 @@ fn serve(server: &Server, mut stream: TcpStream) -> io::Result<()> {
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut args = std::env::args().skip(1);
     let (mut data, mut path) = (None, None);
+    let mut agent_mode = false;
     let mut addr: SocketAddr = "127.0.0.1:7654".parse()?;
     while let Some(arg) = args.next() {
         match arg.as_str() {
+            "--agents" => agent_mode = true,
             "--data" => data = Some(PathBuf::from(args.next().ok_or(USAGE)?)),
             "--keys" => path = Some(PathBuf::from(args.next().ok_or(USAGE)?)),
             "--listen" => addr = args.next().ok_or(USAGE)?.parse()?,
@@ -115,7 +145,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             _ => return Err(USAGE.into()),
         }
     }
-    let keys = keys(&fs::read_to_string(path.ok_or(USAGE)?)?)?;
+    if agent_mode && !addr.ip().is_loopback() {
+        return Err("agent mode requires a loopback listener".into());
+    }
+    let keys = keys(&fs::read_to_string(path.ok_or(USAGE)?)?, agent_mode)?;
     let data = data.ok_or(USAGE)?;
     fs::create_dir_all(&data)?;
     let lock = File::options()
@@ -128,7 +161,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .map_err(|_| "could not lock server directory")?;
     let server = Arc::new(Server {
         keys,
-        book: Mutex::new(ExchangeBook::open(data)?),
+        book: Mutex::new(if agent_mode {
+            Backend::Agents(Box::new(AgentBook::open(data)?))
+        } else {
+            Backend::Deliveries(Box::new(ExchangeBook::open(data)?))
+        }),
         _lock: lock,
     });
     let listener = TcpListener::bind(addr)?;

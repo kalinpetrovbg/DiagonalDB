@@ -18,13 +18,13 @@ disagree, and what needs attention next.**
 The engine already maintains two-sided reports, a transactional count of
 unresolved partners, a sparse discrepancy index, and revision history
 through the exchange book. An update that resolves a discrepancy clears
-it for both endpoints. In the proposed agent model, the same invariant
-will track explicit task contracts, acknowledgements and reported outcomes.
+it for both endpoints. The [local agent API](docs/agent-contracts.md)
+uses this invariant for typed contracts, acknowledgements and reported
+outcomes. It distinguishes open tasks from affected peers.
 
-The AI-specific contract model, agent-scoped subscriptions and A2A
-integration are **planned**, not shipped features. The existing MCP
-interface, Rust engine and local Python/Node.js clients provide the
-foundation. See the [AI Agents-First roadmap](ROADMAP.md#phase-3a-ai-agents-first-reconciliation-engine)
+The embedded Rust API and a loopback server support agent contracts.
+Agent subscriptions, A2A and agent operations in MCP and the Python
+and Node.js clients remain on the roadmap. See the [AI Agents-First roadmap](ROADMAP.md#phase-3a-ai-agents-first-reconciliation-engine)
 for acceptance tests and the competitive validation gate.
 
 [Agent use case](#the-agent-to-agent-use-case) · [Run the demo](#try-it) · [Track deliveries](#when-the-totals-agree) · [Explore use cases](#when-it-fits) · [Replay real data](#electricity-interchange) · [Embed in Rust](#rust-api) · [Start with Docker](#local-server) · [Connect via MCP](#mcp-server) · [See benchmarks](#read-and-write-costs) · [Roadmap](ROADMAP.md)
@@ -42,13 +42,19 @@ its own statement rather than trusting another agent's memory.
 | Stock issue 456 | 100 units | 98 units | Reconcile quantity |
 | Delivery 789 | Acknowledged | Not reported | Wait or escalate after deadline |
 
-The proposed agent layer will expose these outstanding contracts directly,
-with separate counts for affected peers and unresolved contracts. Agents
-will be able to consume revisioned changes instead of polling every peer.
-Pending work is not automatically a failure; explicit deadlines and
-contract rules determine when a missing acknowledgement needs action.
+Run the [offline agent example](crates/diagonal-store/examples/agents.rs)
+with Rust and Cargo. Finance sees two open contracts with one peer.
+A late acknowledgement and a correction clear both lists after restart.
 
-The following illustrates the **proposed API**, not the current Python driver:
+```sh
+cargo run --locked -p diagonal-store --example agents
+```
+
+[Try two authenticated agent sessions](docs/agent-contracts.md#try-two-sessions).
+Pending work stays off the diagonal until a deadline passes. An explicit
+failure appears as soon as the executor reports it.
+
+The **proposed Python API** below is still under development.
 
 ```python
 db.expect(
@@ -275,7 +281,7 @@ and uses an unencrypted connection. Keep it on a trusted machine.
 ## MCP server
 
 The existing MCP server exposes the base matrix operations. It does not
-currently expose the proposed agent contract model, agent authorization,
+currently expose the agent contract model, agent authorization,
 or remote change subscriptions. Those are roadmap deliverables.
 
 Start the Model Context Protocol server from the repository root.
@@ -308,7 +314,7 @@ docker run -i --rm -v diagonaldb-paired:/data diagonaldb-mcp
 ## Read and write costs
 
 The following measurements cover the current storage engine and numeric
-reconciliation workflows, not the proposed multi-agent workloads. The
+reconciliation workflows. Multi-agent workloads have a separate plan. The
 [AgentBench plan](ROADMAP.md#20g-agentbench-p0-decision-gate) will compare equivalent
 agent reconciliation semantics against optimized alternatives before
 claiming a competitive advantage.
