@@ -22,5 +22,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "diagonal-server"
+version = "0.0.1"
+dependencies = [
+ "diagonal-store",
+]
+
+[[package]]
 name = "diagonal-store"
 version = "0.0.1"

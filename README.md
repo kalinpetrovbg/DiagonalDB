@@ -17,7 +17,7 @@ In a [synthetic benchmark](#read-and-write-costs) with **8,192 partners**,
 the median time to retrieve both reported values for **all 82 mismatched
 pairs** was **32.70 µs**.
 
-[Run the demo](#try-it) · [Track deliveries](#when-the-totals-agree) · [Explore use cases](#when-it-fits) · [Replay real data](#electricity-interchange) · [Embed in Rust](#rust-api) · [Connect via MCP](#mcp-server) · [See benchmarks](#read-and-write-costs) · [Roadmap](ROADMAP.md)
+[Run the demo](#try-it) · [Track deliveries](#when-the-totals-agree) · [Explore use cases](#when-it-fits) · [Replay real data](#electricity-interchange) · [Embed in Rust](#rust-api) · [Connect two sites](#local-server) · [Connect via MCP](#mcp-server) · [See benchmarks](#read-and-write-costs) · [Roadmap](ROADMAP.md)
 
 ## Try it
 
@@ -199,6 +199,22 @@ fn main() -> diagonal_store::Result<()> {
 `verify_diagonal(name)` checks the stored count and index against a scan
 at the same snapshot. See the [storage API](docs/phase1-engine.md#names-and-cells)
 for transactions, plain tables and aggregation.
+
+## Local server
+
+London and Paris can report deliveries through separate connections.
+Each site has its own key and can only change its side. A correction
+updates both lists. A historical read shows what the operator saw before
+the correction.
+
+```sh
+python crates/diagonal-server/new_keys.py target/demo/keys
+cargo run --locked -p diagonal-server -- --data target/demo/db --keys target/demo/keys
+```
+
+Generate the demo keys once. The service defaults to localhost and
+uses an unencrypted connection. Keep it on a trusted machine.
+[Read the query language and two-client example](docs/server.md).
 
 ## MCP server
 

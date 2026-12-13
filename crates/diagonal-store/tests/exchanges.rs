@@ -255,3 +255,37 @@ fn an_independent_map_matches_both_diagonals_after_every_batch() {
         }
     }
 }
+
+#[test]
+fn explicit_null_differs_from_missing_and_zero_across_reopen() {
+    use diagonal_store::Value;
+    let dir = Dir::new("null");
+    let mut book = dir.open();
+    let a = delivery("A");
+    assert_eq!(book.commit([a.sent_null()]).unwrap(), 1);
+    assert_eq!(book.commit([a.sent_null()]).unwrap(), 1);
+    let initial = book.diagonal("Paris").unwrap();
+    let d = &initial.deliveries[0];
+    assert_eq!(d.sent_value(), Some(Value::Null));
+    assert_eq!(d.received_value(), None);
+    book.commit([a.received(Some(0))]).unwrap();
+    assert_eq!(book.diagonal("London").unwrap().partners, 1);
+    book.commit([a.received_null()]).unwrap();
+    assert!(book.diagonal("Paris").unwrap().deliveries.is_empty());
+    book.commit([a.sent(None)]).unwrap();
+    book.seal().unwrap();
+    book.compact().unwrap();
+    drop(book);
+    let book = dir.open();
+    assert_eq!(initial, book.at("Paris", 1).unwrap());
+    assert_eq!(
+        book.at("Paris", 2).unwrap().deliveries[0].received_value(),
+        Some(Value::Int(0))
+    );
+    assert_eq!(book.at("Paris", 3).unwrap().partners, 0);
+    for site in ["London", "Paris"] {
+        let view = book.diagonal(site).unwrap();
+        assert_eq!(view.deliveries[0].sent_value(), None);
+        assert_eq!(view.deliveries[0].received_value(), Some(Value::Null));
+    }
+}

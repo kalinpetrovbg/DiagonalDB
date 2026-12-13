@@ -1,0 +1,181 @@
+use diagonal_store::exchanges::ExchangeBook;
+use std::fs;
+use std::io::{BufRead, BufReader, Write};
+use std::net::{Shutdown, TcpStream};
+use std::path::PathBuf;
+use std::process::{Child, Command, Stdio};
+use std::time::Duration;
+
+struct Fixture {
+    dir: PathBuf,
+    child: Option<Child>,
+    address: String,
+}
+
+impl Fixture {
+    fn new(name: &str) -> Self {
+        let dir = std::env::temp_dir().join(format!("diagonal-net-{}-{name}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        let keys = format!(
+            "London {}\nParis {}\nBerlin {}\n",
+            "a".repeat(64),
+            "b".repeat(64),
+            "c".repeat(64)
+        );
+        fs::write(dir.join("keys"), keys).unwrap();
+        let mut f = Self {
+            dir,
+            child: None,
+            address: String::new(),
+        };
+        f.start();
+        f
+    }
+
+    fn command(&self) -> Command {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_diagonal-server"));
+        cmd.arg("--keys")
+            .arg(self.dir.join("keys"))
+            .arg("--data")
+            .arg(self.dir.join("db"))
+            .args(["--listen", "127.0.0.1:0"])
+            .stdout(Stdio::piped());
+        cmd
+    }
+
+    fn start(&mut self) {
+        assert!(self.child.is_none());
+        let mut child = self.command().spawn().unwrap();
+        let stdout = child.stdout.take().unwrap();
+        self.child = Some(child);
+        let line = BufReader::new(stdout).lines().next().unwrap().unwrap();
+        self.address = line.strip_prefix("LISTEN ").unwrap().to_owned();
+    }
+
+    fn stop(&mut self) {
+        if let Some(mut child) = self.child.take() {
+            let _ = child.kill();
+            child.wait().unwrap();
+        }
+    }
+
+    fn socket(&self) -> Client {
+        let socket = TcpStream::connect(&self.address).unwrap();
+        socket
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        Client(BufReader::new(socket))
+    }
+
+    fn login(&self, site: &str, ch: &str) -> Client {
+        let mut client = self.socket();
+        client.expect(&format!("AUTH {site} {}", ch.repeat(64)), "OK 0 0 0");
+        client
+    }
+}
+
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        self.stop();
+        let _ = fs::remove_dir_all(&self.dir);
+    }
+}
+
+struct Client(BufReader<TcpStream>);
+
+impl Client {
+    fn expect(&mut self, query: &str, response: &str) {
+        writeln!(self.0.get_mut(), "{query}").unwrap();
+        for expected in response.lines() {
+            let mut line = String::new();
+            self.0.read_line(&mut line).unwrap();
+            assert_eq!(line.trim_end(), expected);
+        }
+    }
+}
+
+#[test]
+fn two_sites_reconnect_and_compare_with_the_embedded_book() {
+    let mut db = Fixture::new("recover");
+    let mut london = db.login("London", "a");
+    let mut paris = db.login("Paris", "b");
+    london.expect("REPORT day A London Paris 120", "OK 1 0 0");
+    paris.expect("DIAGONAL", "OK 1 1 1\n1 day A London Paris 120 MISSING");
+    paris.expect("REPORT day A London Paris 118", "OK 2 0 0");
+    let open = "OK 2 1 1\n2 day A London Paris 120 118";
+    london.expect("DIAGONAL", open);
+    paris.expect("DIAGONAL", open);
+    db.stop();
+    let book = ExchangeBook::open(db.dir.join("db")).unwrap();
+    let snapshot = book.diagonal("London").unwrap();
+    assert_eq!(snapshot, book.diagonal("Paris").unwrap());
+    assert_eq!(snapshot.revision, 2);
+    assert_eq!(snapshot.deliveries.len(), 1);
+    let item = &snapshot.deliveries[0];
+    assert_eq!((item.sent, item.received), (Some(120), Some(118)));
+    drop(book);
+    db.start();
+    let mut london = db.login("London", "a");
+    let mut paris = db.login("Paris", "b");
+    london.expect("PAIR day A", open);
+    paris.expect("DIAGONAL", open);
+    paris.expect("REPORT day A London Paris 120", "OK 3 0 0");
+    paris.expect("REPORT day A London Paris 120", "OK 3 0 0");
+    london.expect("DIAGONAL", "OK 3 0 0");
+    paris.expect("DIAGONAL", "OK 3 0 0");
+    paris.expect("DIAGONAL AT 2", open);
+    london.expect("PAIR day A AT 2", open);
+    paris.expect("HISTORY day A", "OK 3 3 1\n1 day A London Paris 120 MISSING\n2 day A London Paris 120 118\n3 day A London Paris 120 120");
+}
+
+#[test]
+fn sessions_are_scoped_and_invalid_requests_leave_no_changes() {
+    let db = Fixture::new("access");
+    let locked = db
+        .command()
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap()
+        .wait_with_output()
+        .unwrap();
+    assert!(!locked.status.success());
+    assert!(String::from_utf8_lossy(&locked.stderr).contains("lock server directory"));
+    db.socket().expect("DIAGONAL", "ERR AUTH");
+    db.socket()
+        .expect(&format!("AUTH Paris {}", "a".repeat(64)), "ERR AUTH");
+    let mut paris = db.login("Paris", "b");
+    let mut berlin = db.login("Berlin", "c");
+    paris.expect("REPORT day A London Paris NULL", "OK 1 0 0");
+    berlin.expect("REPORT day A London Paris 1", "ERR ACCESS");
+    berlin.expect("PAIR day A", "OK 1 0 0");
+    berlin.expect("HISTORY day A", "OK 1 0 0");
+    berlin.expect("DIAGONAL", "OK 1 0 0");
+    berlin.expect("REPORT day A London Berlin 1", "ERR CONFLICT");
+    paris.expect("DIAGONAL AT 2", "ERR REVISION");
+    paris.expect("DIAGONAL London", "ERR SYNTAX");
+    paris.expect(
+        "REPORT day A London Paris 9223372036854775808",
+        "ERR SYNTAX",
+    );
+    paris.expect("REPORT day A London Paris 40 extra", "ERR SYNTAX");
+    paris.expect("PAIR day A", "OK 1 1 1\n1 day A London Paris MISSING NULL");
+    paris.expect("REPORT day A London Paris MISSING", "OK 2 0 0");
+    paris.expect("DIAGONAL", "OK 2 0 0");
+    paris.expect(
+        "PAIR day A",
+        "OK 2 1 1\n2 day A London Paris MISSING MISSING",
+    );
+}
+
+#[test]
+fn incomplete_and_oversized_lines_never_commit() {
+    let db = Fixture::new("partial");
+    for tail in ["".to_owned(), " ".repeat(1100) + "\n"] {
+        let mut client = db.login("London", "a");
+        write!(client.0.get_mut(), "REPORT day A London Paris 12{tail}").unwrap();
+        client.0.get_ref().shutdown(Shutdown::Write).unwrap();
+        let mut line = String::new();
+        assert!(!matches!(client.0.read_line(&mut line), Ok(n) if n > 0));
+    }
+    db.login("Paris", "b").expect("DIAGONAL", "OK 0 0 0");
+}
