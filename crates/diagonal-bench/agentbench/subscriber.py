@@ -101,6 +101,26 @@ def run(client, subscriber, source):
     return counts
 
 
+def calibration_rows(source, durations, clock):
+    """Time uninterrupted task intervals, excluding setup, replay and audits."""
+    start = None
+    current = None
+    for line in source:
+        group, cmd, _ = line.split("\t", 2)
+        if group == "submit" and cmd.startswith("EDIT "):
+            task = cmd.split()[4]
+            if task != current:
+                now = clock()
+                if start is not None:
+                    durations.append(now - start)
+                start, current = now, task
+        elif group == "reconnect" and start is not None:
+            durations.append(clock() - start)
+            start = None
+        yield line
+    require(start is None, "missing calibration boundary")
+
+
 def main():
     with open("config.json", encoding="ascii") as config_file:
         config = json.load(config_file)
@@ -113,12 +133,16 @@ def main():
         client = channel("COMMAND")
         listener = Thread(target=subscriber.listen, daemon=True)
         listener.start()
+        durations = []
         try:
             with open("checks.tsv", encoding="ascii") as source:
+                if config.get("calibration"):
+                    from time import perf_counter_ns
+                    source = calibration_rows(source, durations, perf_counter_ns)
                 counts = run(client, subscriber, source)
         finally:
             subscriber.stop(listener)
-        print(json.dumps({"counts": counts, "cursors": subscriber.cursors}))
+        print(json.dumps({"counts": counts, "cursors": subscriber.cursors, "ns": durations}))
 
 
 if __name__ == "__main__":

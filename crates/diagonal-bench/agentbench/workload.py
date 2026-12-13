@@ -23,7 +23,9 @@ class Check:
     notice: str = ""
 
 
-def trace(case):
+def trace(case, *, prefix=None):
+    if prefix is not None and not 0 < prefix <= case.tasks // 2:
+        raise ValueError("calibration must end before the restart")
     if (case.agents < 2 or case.tasks < 2 or not 0 <= case.basis_points <= 10000
             or not 0 <= case.offline_pct < 100
             or case.topology not in ("ring", "uniform", "hub")):
@@ -81,6 +83,11 @@ def trace(case):
     target = case.tasks * case.basis_points // 10000
     left = target
     for i in range(case.tasks):
+        if i == prefix:
+            for actor in agents:
+                yield from resume(actor, "reconnect")
+            yield from audit()
+            return
         if i == case.tasks // 2:
             yield Check("RESTART", "", "restart")
             yield from audit()
