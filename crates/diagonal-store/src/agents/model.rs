@@ -199,6 +199,8 @@ pub(super) enum Event {
 #[derive(Default)]
 pub(super) struct Tenant {
     pub revision: u64,
+    #[cfg(feature = "bench-internals")]
+    pub(super) latest_notice: Option<(u64, String, String)>,
     pub(super) windows: BTreeMap<String, super::feed::Window>,
     pub disabled: BTreeSet<String>,
     pub resumed: BTreeMap<String, u64>,
