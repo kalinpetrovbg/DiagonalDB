@@ -259,6 +259,13 @@ average. On the test VM, a synchronization was running during 98.75%
 of their combined commit time. The study also checks that each profiled
 writer waited for its own record to reach the synchronized log.
 
+### Single-machine capacity
+
+The [capacity test](docs/capacity.md) loaded **20 million live reports**
+in batches of 1,000, edited eight existing pairs and checked every value
+after reopening the store. On the test VM the sealed store reopened in
+1.64 seconds with a warm operating system cache.
+
 ## Development and storage
 
 The Rust workspace uses local crates and the standard library.
