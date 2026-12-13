@@ -231,11 +231,21 @@ PostgreSQL over a local socket. These medians include different client
 costs. The programs also use different durability settings.
 
 Physical placement is a separate choice. By default, `(row ID + column ID) mod N`
-places both reports on the same storage lane among `N` lanes. In a
-[mixed workload](docs/paired-experiments.md#lane-placement), diagonal
+places both reports on the same storage lane among `N` lanes. In an
+[earlier mixed workload](docs/paired-experiments.md#lane-placement), diagonal
 placement led with two writers accessing every eighth position on eight
 lanes. Pair hashing led with four. All three layouts maintain the same
 diagonal counts and list of differences.
+
+### Concurrent updates
+
+**Four writers reached a median of 325,101 commits per second** while
+also reading one list of differences per eight commits. Across the same
+54 synthetic workloads, the previous version reached 59,386 commits per
+second. Median commit p99 fell from 244 to 51 µs. The
+[before-and-after study](docs/commit-contention.md) uses `Durability::Write`,
+which hands log records to the operating system. The default `Sync` mode
+also waits for disk synchronization.
 
 ## Development and storage
 

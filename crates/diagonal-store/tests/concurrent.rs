@@ -408,6 +408,82 @@ fn concurrent_updates_share_a_counter_and_publish_whole_pairs() {
     assert_eq!(db.diagonal("hub").unwrap().len(), THREADS * 51);
 }
 
+/// Opposite writers race on the same pair while two pairs share a counter.
+/// Each worker owns just one direction, so the final state is deterministic.
+#[test]
+fn opposing_writers_preserve_both_reports_and_recover_the_index() {
+    for (placement, lanes) in [
+        (Placement::Diagonal, 7),
+        (Placement::Diagonal, 8),
+        (Placement::PairHash, 8),
+        (Placement::ByRow, 8),
+        (Placement::Banded(2), 8),
+    ] {
+        let dir = TempDir::new(&format!("opposing-{placement}-{lanes}"));
+        let o = Options {
+            lanes,
+            ..opts(placement, Durability::Write)
+        };
+        let db = Store::open_paired(&dir.0, o).unwrap();
+        let mut tx = Tx::new();
+        for peer in ["left", "right"] {
+            tx.set("hub", peer, 0).set(peer, "hub", 0);
+        }
+        db.commit(tx).unwrap();
+        db.seal().unwrap();
+
+        let start = std::sync::Barrier::new(THREADS + 1);
+        thread::scope(|s| {
+            for (from, to, offset) in [
+                ("hub", "left", 0),
+                ("left", "hub", 0),
+                ("hub", "right", 0),
+                ("right", "hub", 1),
+            ] {
+                let (db, start) = (&db, &start);
+                s.spawn(move || {
+                    start.wait();
+                    for i in 1..=256_i64 {
+                        let mut tx = Tx::new();
+                        if i % 5 == 0 {
+                            tx.remove(from, to);
+                        } else {
+                            tx.set(from, to, i + offset);
+                        }
+                        db.commit(tx).unwrap();
+                        if i % 16 == 0 {
+                            assert_eq!(
+                                db.get(from, to).unwrap(),
+                                (i % 5 != 0).then(|| (i + offset).into())
+                            );
+                        }
+                    }
+                });
+            }
+            start.wait();
+            for i in 0..64 {
+                db.verify_diagonal("hub").unwrap();
+                if i == 32 {
+                    db.seal().unwrap();
+                }
+            }
+        });
+        let check = |db: &Store| {
+            let diffs = db.verify_diagonal("hub").unwrap();
+            assert_eq!(diffs.len(), 1);
+            assert_eq!(diffs[0].peer, "right");
+            assert_eq!(diffs[0].values.forward, Some(256.into()));
+            assert_eq!(diffs[0].values.reverse, Some(257.into()));
+            assert_eq!(db.get("hub", "left").unwrap(), Some(256.into()));
+            assert!(db.verify_diagonal("left").unwrap().is_empty());
+            assert_eq!(db.verify_diagonal("right").unwrap().len(), 1);
+        };
+        check(&db);
+        drop(db);
+        check(&Store::open_paired(&dir.0, o).unwrap());
+    }
+}
+
 /// Odd commits disagree on every pair. Even commits agree on every pair.
 /// The two axes must never expose different generations, even across a seal.
 #[test]

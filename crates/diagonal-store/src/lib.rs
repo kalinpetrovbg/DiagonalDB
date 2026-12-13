@@ -21,6 +21,7 @@ mod lane;
 mod snapshot;
 mod store;
 mod tile;
+mod timing;
 mod value;
 mod wal;
 
@@ -29,5 +30,8 @@ pub use error::{Error, Result};
 pub use store::{
     Aggregate, Difference, EntityView, LaneStats, Mirror, Options, Placement, Stats, Store, Tx,
 };
+#[cfg(feature = "bench-internals")]
+#[doc(hidden)]
+pub use timing::CommitTimings;
 pub use value::Value;
 pub use wal::{Durability, BLOCK};

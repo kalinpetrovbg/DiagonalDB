@@ -2,7 +2,7 @@
 //! sequence of changes to each pair independent of thread scheduling.
 use std::time::Instant;
 
-use diagonal_store::{Durability, Options, Placement, RowId, Store, Tx, Value};
+use diagonal_store::{CommitTimings, Durability, Options, Placement, RowId, Store, Tx, Value};
 
 use crate::engine::BenchDir;
 use crate::hot::together;
@@ -12,6 +12,33 @@ const HUBS: usize = 64;
 const PEERS: usize = 128;
 const FIXED: usize = 6;
 type Edit = (usize, usize);
+
+#[derive(Clone, Copy, PartialEq)]
+enum Mode {
+    Original,
+    Writes,
+    Mixed,
+    TimedWrites,
+    TimedMixed,
+}
+
+impl Mode {
+    fn timed(self) -> bool {
+        matches!(self, Self::TimedWrites | Self::TimedMixed)
+    }
+
+    fn reads(self) -> bool {
+        !matches!(self, Self::Writes | Self::TimedWrites)
+    }
+}
+
+struct Samples {
+    started: Instant,
+    stopped: Instant,
+    commits: Vec<f64>,
+    reads: Vec<f64>,
+    timings: CommitTimings,
+}
 
 #[derive(Clone, Copy)]
 enum Pattern {
@@ -119,9 +146,10 @@ impl Matrix {
         *writes.iter().max().unwrap() as f64 / writes.iter().sum::<usize>() as f64
     }
 
-    fn worker(&self, trace: &[Edit]) -> (Instant, Instant, Vec<f64>, Vec<f64>) {
+    fn worker(&self, trace: &[Edit], mode: Mode) -> Samples {
         let mut commits = Vec::with_capacity(trace.len() * 2);
         let mut reads = Vec::with_capacity(trace.len().div_ceil(4));
+        let mut timings = CommitTimings::default();
         let started = Instant::now();
         for (i, &(h, p)) in trace.iter().enumerate() {
             let (hub, peer) = (&self.hubs[h], &self.peers[p]);
@@ -129,9 +157,13 @@ impl Matrix {
                 let start = Instant::now();
                 let mut tx = Tx::new();
                 tx.set(hub, peer, value);
-                self.db.commit(tx).unwrap();
+                if mode.timed() {
+                    self.db.benchmark_commit(tx, &mut timings).unwrap();
+                } else {
+                    self.db.commit(tx).unwrap();
+                }
                 commits.push(start.elapsed().as_secs_f64() * 1e6);
-                if value == 1 && i % 4 == 0 {
+                if mode.reads() && value == 1 && i % 4 == 0 {
                     let start = Instant::now();
                     let diffs = self.db.diagonal(hub).unwrap();
                     reads.push(start.elapsed().as_secs_f64() * 1e6);
@@ -142,7 +174,13 @@ impl Matrix {
                 }
             }
         }
-        (started, Instant::now(), commits, reads)
+        Samples {
+            started,
+            stopped: Instant::now(),
+            commits,
+            reads,
+            timings,
+        }
     }
 }
 
@@ -153,29 +191,56 @@ fn measure(
     lanes: usize,
     placement: Placement,
     trace: &[Vec<Edit>],
+    mode: Mode,
 ) {
     let dir = BenchDir::new();
     let matrix = Matrix::load(&dir, placement, lanes);
     matrix.check();
     let share = matrix.lane_share(trace);
-    let results = together(writers, |w| matrix.worker(&trace[w]));
-    let start = results.iter().map(|r| r.0).min().unwrap();
-    let stop = results.iter().map(|r| r.1).max().unwrap();
+    let results = together(writers, |w| matrix.worker(&trace[w], mode));
+    let start = results.iter().map(|r| r.started).min().unwrap();
+    let stop = results.iter().map(|r| r.stopped).max().unwrap();
     let (mut commits, mut reads) = (Vec::new(), Vec::new());
-    for (_, _, writes, queries) in results {
-        commits.extend(writes);
-        reads.extend(queries);
+    let mut totals = [0.0; 5];
+    for r in results {
+        commits.extend(r.commits);
+        reads.extend(r.reads);
+        let t = r.timings;
+        for (total, duration) in totals
+            .iter_mut()
+            .zip([t.lanes, t.append, t.flush, t.publish, t.wait])
+        {
+            *total += duration.as_secs_f64() * 1e6;
+        }
     }
     let rate = commits.len() as f64 / (stop - start).as_secs_f64();
     matrix.check();
     let (nw, nr) = (commits.len(), reads.len());
     let (w99, r99) = (percentile(&mut commits, 99.0), percentile(&mut reads, 99.0));
     let name = pattern.label();
-    println!("{run},{name},{writers},{lanes},{placement},{nw},{nr},{rate:.1},{w99:.3},{r99:.3},{share:.6}");
+    if mode == Mode::Original {
+        println!("{run},{name},{writers},{lanes},{placement},{nw},{nr},{rate:.1},{w99:.3},{r99:.3},{share:.6}");
+        return;
+    }
+    let timed = mode.timed();
+    let read = if nr == 0 {
+        String::new()
+    } else {
+        format!("{r99:.3}")
+    };
+    let sum = commits.iter().sum::<f64>();
+    assert!(totals.iter().sum::<f64>() <= sum + 1e-6);
+    let mean = sum / nw as f64;
+    let [locks, append, flush, publish, wait] = totals.map(|v| v / nw as f64);
+    println!("{run},{name},{writers},{lanes},{placement},{nw},{nr},{timed},{rate:.1},{w99:.3},{read},{mean:.4},{locks:.4},{append:.4},{flush:.4},{publish:.4},{wait:.4}");
 }
 
-pub fn run(quick: bool) {
-    println!("run,pattern,writers,lanes,placement,commits,reads,commits_per_s,commit_p99_us,read_p99_us,busiest_write_share");
+pub fn run(quick: bool, contention: bool) {
+    if contention {
+        println!("run,pattern,writers,lanes,placement,commits,reads,timed,commits_per_s,commit_p99_us,read_p99_us,commit_mean_us,lanes_us,append_us,flush_us,publish_us,wait_us");
+    } else {
+        println!("run,pattern,writers,lanes,placement,commits,reads,commits_per_s,commit_p99_us,read_p99_us,busiest_write_share");
+    }
     for run in 1..=if quick { 1 } else { 3 } {
         for pattern in [Pattern::Independent, Pattern::Strided, Pattern::Hot] {
             for writers in [1, 2, 4] {
@@ -185,7 +250,28 @@ pub fn run(quick: bool) {
                         [Placement::Diagonal, Placement::PairHash, Placement::ByRow];
                     placements.rotate_left(run - 1);
                     for placement in placements {
-                        measure(run, pattern, writers, lanes, placement, &trace);
+                        if contention {
+                            let mut modes = [
+                                Mode::Writes,
+                                Mode::Mixed,
+                                Mode::TimedWrites,
+                                Mode::TimedMixed,
+                            ];
+                            modes.rotate_left(run - 1);
+                            for mode in modes {
+                                measure(run, pattern, writers, lanes, placement, &trace, mode);
+                            }
+                        } else {
+                            measure(
+                                run,
+                                pattern,
+                                writers,
+                                lanes,
+                                placement,
+                                &trace,
+                                Mode::Original,
+                            );
+                        }
                     }
                 }
             }
@@ -197,6 +283,38 @@ pub fn run(quick: bool) {
 mod tests {
     use super::*;
     use std::collections::BTreeMap;
+    use std::fs;
+
+    #[test]
+    fn profiling_and_reads_preserve_the_single_writer_log() {
+        let trace = Pattern::Strided.trace(2, 1, 32);
+        let replay = |mode: Mode| {
+            let dir = BenchDir::new();
+            let matrix = Matrix::load(&dir, Placement::Diagonal, 8);
+            let samples = matrix.worker(&trace[0], mode);
+            assert_eq!(samples.commits.len(), 64);
+            assert_eq!(samples.reads.len(), if mode.reads() { 8 } else { 0 });
+            matrix.check();
+            drop(matrix);
+            let records: BTreeMap<_, _> = fs::read_dir(&dir.0)
+                .unwrap()
+                .map(|entry| entry.unwrap().path())
+                .filter(|p| p.extension().is_some_and(|ext| ext == "log"))
+                .map(|p| (p.file_name().unwrap().to_owned(), fs::read(p).unwrap()))
+                .collect();
+            assert!(records.values().any(|bytes| !bytes.is_empty()));
+            records
+        };
+        let reference = replay(Mode::Original);
+        for mode in [
+            Mode::Writes,
+            Mode::Mixed,
+            Mode::TimedWrites,
+            Mode::TimedMixed,
+        ] {
+            assert_eq!(replay(mode), reference);
+        }
+    }
 
     #[test]
     fn workers_own_their_pairs_even_at_a_shared_hub() {

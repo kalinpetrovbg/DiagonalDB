@@ -14,6 +14,7 @@
 //! cargo run --release -p diagonal-bench -- engine   # the real storage engine on scalar data
 //! cargo run --release -p diagonal-bench -- paired   # pair reconciliation under different placements
 //! cargo run --release -p diagonal-bench -- paired-placement # mixed reads and writes with reconciliation
+//! cargo run --release -p diagonal-bench -- paired-placement --contention # compare commit stages with and without readers
 //! cargo run --release -p diagonal-bench -- interchange # replay public hourly electricity reports
 //! cargo run --release -p diagonal-bench -- pilot    # replay warehouse statements and check the index
 //! cargo run --release -p diagonal-bench -- density  # paired read costs at different mismatch rates (CSV)
@@ -538,7 +539,7 @@ fn main() {
     let has = |s: &str| args.iter().any(|a| a == s);
     let scale = if has("--quick") { 10 } else { 1 };
     if has("paired-placement") {
-        paired_placement::run(has("--quick"));
+        paired_placement::run(has("--quick"), has("--contention"));
         return;
     }
     if has("density") {

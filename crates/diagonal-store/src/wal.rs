@@ -19,7 +19,7 @@
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
-use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
+use std::sync::{Condvar, Mutex, MutexGuard, PoisonError, TryLockError};
 
 use crate::codec::crc32;
 use crate::error::{Error, Result};
@@ -73,6 +73,26 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl Wal {
+    /// Appenders still hold their lanes here. In Write mode give a short
+    /// in-memory state update a chance to finish before parking a writer.
+    /// File I/O runs outside this mutex during group commit.
+    fn lock_state(&self) -> MutexGuard<'_, State> {
+        if self.durability == Durability::Write {
+            for _ in 0..12 {
+                match self.state.try_lock() {
+                    Ok(guard) => return guard,
+                    Err(TryLockError::Poisoned(err)) => return err.into_inner(),
+                    Err(TryLockError::WouldBlock) => {
+                        for _ in 0..16 {
+                            std::hint::spin_loop();
+                        }
+                    }
+                }
+            }
+        }
+        lock(&self.state)
+    }
+
     pub fn open(dir: &Path, durability: Durability) -> Result<(Wal, Vec<Vec<u8>>)> {
         let mut found: Vec<(u64, PathBuf)> = Vec::new();
         for entry in fs::read_dir(dir)? {
@@ -175,12 +195,16 @@ impl Wal {
     /// order of the `append` calls.
     pub fn append(&self, payload: &[u8]) -> Result<(u64, u64)> {
         let len = u32::try_from(payload.len()).expect("transaction larger than 4 GiB");
-        let mut st = lock(&self.state);
+        // The payload is private to the writer. Compute its checksum before
+        // serializing access to the shared buffer and record number.
+        let checksum = crc32(payload);
+        let mut st = self.lock_state();
         if st.failed {
             return Err(Error::Poisoned);
         }
+        st.buf.reserve(8 + payload.len());
         st.buf.extend_from_slice(&len.to_le_bytes());
-        st.buf.extend_from_slice(&crc32(payload).to_le_bytes());
+        st.buf.extend_from_slice(&checksum.to_le_bytes());
         st.buf.extend_from_slice(payload);
         st.appended += 8 + payload.len() as u64;
         st.records += 1;
@@ -209,7 +233,12 @@ impl Wal {
     }
 
     fn flush_to(&self, end: u64, sync: bool) -> Result<()> {
-        let mut st = lock(&self.state);
+        let mut yields = if self.durability == Durability::Write {
+            16
+        } else {
+            0
+        };
+        let mut st = self.lock_state();
         loop {
             if st.failed {
                 return Err(Error::Poisoned);
@@ -218,6 +247,16 @@ impl Wal {
                 return Ok(());
             }
             if st.flushing {
+                // A short write may finish before a waiter could sleep
+                // and wake. Drop the mutex so the leader can publish its
+                // result. Always recheck failure and our own end position.
+                if yields > 0 {
+                    yields -= 1;
+                    drop(st);
+                    std::thread::yield_now();
+                    st = self.lock_state();
+                    continue;
+                }
                 st = self
                     .flushed
                     .wait(st)
@@ -234,7 +273,7 @@ impl Wal {
                 f.write_all(&buf)
                     .and_then(|()| if sync { f.sync_data() } else { Ok(()) })
             };
-            st = lock(&self.state);
+            st = self.lock_state();
             st.flushing = false;
             match res {
                 Ok(()) => {
@@ -260,7 +299,7 @@ impl Wal {
 
     /// Bytes of log in the current file, including records not written out yet.
     pub fn len(&self) -> u64 {
-        lock(&self.state).appended
+        self.lock_state().appended
     }
 }
 
@@ -298,4 +337,56 @@ fn read_records(path: &Path, out: &mut Vec<Vec<u8>>) -> Result<()> {
         file.sync_all()?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Barrier;
+    use std::thread;
+
+    #[test]
+    fn write_mode_covers_each_commit_before_returning() {
+        let dir = std::env::temp_dir().join(format!("diagonal-wal-group-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        let (wal, _) = Wal::open(&dir, Durability::Write).unwrap();
+        let path = log_path(&dir, 1);
+        let barrier = Barrier::new(4);
+        let mut expected = thread::scope(|s| {
+            let mut workers = Vec::new();
+            for worker in 0..4_u8 {
+                let (wal, path, barrier) = (&wal, &path, &barrier);
+                workers.push(s.spawn(move || {
+                    let mut records = Vec::new();
+                    for i in 0..128_u8 {
+                        let payload = vec![worker, i];
+                        let (end, ts) = wal.append(&payload).unwrap();
+                        // Force a shared group on the first write, then let
+                        // later records race with writes already in flight.
+                        if i == 0 {
+                            barrier.wait();
+                        }
+                        wal.commit(end).unwrap();
+                        assert!(fs::metadata(path).unwrap().len() >= end);
+                        records.push((ts, payload));
+                    }
+                    records
+                }));
+            }
+            workers
+                .into_iter()
+                .flat_map(|w| w.join().unwrap())
+                .collect::<Vec<_>>()
+        });
+        expected.sort_unstable_by_key(|r| r.0);
+        // Check the file before any final flush or close could mask a gap.
+        let mut actual = Vec::new();
+        read_records(&path, &mut actual).unwrap();
+        assert_eq!(
+            actual,
+            expected.into_iter().map(|r| r.1).collect::<Vec<_>>()
+        );
+        drop(wal);
+        fs::remove_dir_all(dir).unwrap();
+    }
 }
