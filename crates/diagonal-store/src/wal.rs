@@ -234,7 +234,6 @@ impl Wal {
     }
 
     fn flush_to(&self, end: u64, sync: bool, probe: &mut impl LogProbe) -> Result<()> {
-        let mut waited = false;
         let mut yields = if self.durability == Durability::Write {
             16
         } else {
@@ -260,7 +259,6 @@ impl Wal {
                     st = self.lock_state();
                     continue;
                 }
-                waited = true;
                 st = probe.wait(|| {
                     self.flushed
                         .wait(st)
@@ -270,14 +268,6 @@ impl Wal {
             }
             // Lead: write out everything buffered, for every waiting committer.
             st.flushing = true;
-            if sync && waited {
-                // This leader observed a group in flight. Let the writers
-                // it woke up join the next group without holding up appends.
-                // We retain leadership and the caller holds the seal gate.
-                drop(st);
-                std::thread::sleep(std::time::Duration::from_micros(100));
-                st = self.lock_state();
-            }
             let buf = std::mem::take(&mut st.buf);
             let target = st.appended;
             drop(st);
