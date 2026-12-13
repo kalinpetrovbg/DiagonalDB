@@ -6,15 +6,14 @@ deliveries, late reports and corrections. The
 [operator comparison](docs/operator-workflow.md) checks those lists
 against PostgreSQL and ClickHouse for one public electricity sample.
 
-**[Step 19](#phase-3-a-public-release) comes next.** Exercise the same
-two-site workflow from Python and JavaScript with shared expectations
-for reconnects, errors, nulls and missing values.
+**[Step 21](#phase-3-a-public-release) comes next.** Let an operator inspect
+both statements and correct a delivery from an interactive matrix.
 
 | Phase | Steps | Status | What we want to learn |
 |---|---|---|---|
 | [1. Performance and reliability](#phase-1-performance-and-reliability) | 1–11 | Initial measurements complete | How much traffic can one machine handle, and what survives a crash? |
 | [2. Two-sided reconciliation](#phase-2-two-sided-reconciliation) | 12–16 | Complete for the first workflow | When does a computed diagonal save work for a real application? |
-| [3. A public release](#phase-3-a-public-release) | 17–22 | 17–18 complete, 19 next | Can a team deploy and use DiagonalDB from its own application? |
+| [3. A public release](#phase-3-a-public-release) | 17–22 | 17–20 complete, 21 next | Can a team deploy and use DiagonalDB from its own application? |
 | [4. Distributed storage](#phase-4-distributed-storage) | 23–26 | Longer term | Can we preserve the same answers across nodes and failures? |
 
 The sequence can change as we learn. When a step closes, link its evidence
@@ -119,15 +118,15 @@ speed advantage was established.
 ## Phase 3. A public release
 
 The [local server](docs/server.md) joins the [embedded Rust API](README.md#rust-api)
-and [MCP server](README.md#mcp-server). The remaining steps cover client
-libraries, packaging, operator tools and the release rehearsal.
+and [MCP server](README.md#mcp-server). The remaining steps cover operator
+tools and the release rehearsal.
 
 | Step | Deliverable | Acceptance check |
 |---|---|---|
 | 17 | Network server | **Complete for local TCP.** [Two authenticated clients](crates/diagonal-server/tests/network.rs) see the same open delivery across a process restart. The server checks site identity on every operation. |
 | 18 | Query language | **Complete.** The [query examples](docs/server.md#example-with-two-connections) cover writes, pair inspection, lists and history. The tests compare the persisted snapshot with the embedded API. |
-| 19 | Python and JavaScript drivers | Both clients run the warehouse scenario, distinguish missing values from explicit nulls and pass the same error and reconnect tests. |
-| 20 | One-command Docker setup | Start the network service with one documented command, submit a report and verify it after recreating the container with its data volume. The existing [Docker image](Dockerfile) runs MCP over standard input. |
+| 19 | Python and JavaScript drivers | **Complete for Python and Node.js.** [Both clients](docs/clients.md) run 31 shared steps covering the warehouse, nulls, missing values, reconnects and errors. |
+| 20 | One-command Docker setup | **Complete.** [Compose](docs/clients.md#one-command-server) starts the service. After container recreation each client reads a historical delivery written by the other with the original keys. |
 | 21 | Interactive web matrix | Select Paris on the diagonal, inspect both reports, correct a quantity and see both endpoint counts update. Verify the display against the API. |
 | 22 | Public v1.0 release | Publish versioned artifacts, compatibility and upgrade guidance, backup and restore instructions and known limits. Rehearse installation, the full demo and recovery from backup on a clean machine. |
 

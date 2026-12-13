@@ -17,7 +17,7 @@ In a [synthetic benchmark](#read-and-write-costs) with **8,192 partners**,
 the median time to retrieve both reported values for **all 82 mismatched
 pairs** was **32.70 µs**.
 
-[Run the demo](#try-it) · [Track deliveries](#when-the-totals-agree) · [Explore use cases](#when-it-fits) · [Replay real data](#electricity-interchange) · [Embed in Rust](#rust-api) · [Connect two sites](#local-server) · [Connect via MCP](#mcp-server) · [See benchmarks](#read-and-write-costs) · [Roadmap](ROADMAP.md)
+[Run the demo](#try-it) · [Track deliveries](#when-the-totals-agree) · [Explore use cases](#when-it-fits) · [Replay real data](#electricity-interchange) · [Embed in Rust](#rust-api) · [Start with Docker](#local-server) · [Connect via MCP](#mcp-server) · [See benchmarks](#read-and-write-costs) · [Roadmap](ROADMAP.md)
 
 ## Try it
 
@@ -208,13 +208,15 @@ updates both lists. A historical read shows what the operator saw before
 the correction.
 
 ```sh
-python crates/diagonal-server/new_keys.py target/demo/keys
-cargo run --locked -p diagonal-server -- --data target/demo/db --keys target/demo/keys
+docker compose up --build --wait
+python drivers/demo.py
 ```
 
-Generate the demo keys once. The service defaults to localhost and
-uses an unencrypted connection. Keep it on a trusted machine.
-[Read the query language and two-client example](docs/server.md).
+Docker generates the demo keys once and keeps them with the data in a
+named volume. The demo uses Python 3.10+. The service listens on localhost
+and uses an unencrypted connection. Keep it on a trusted machine.
+
+[Use Python or Node.js](docs/clients.md) · [Run with Cargo and explore the query language](docs/server.md)
 
 ## MCP server
 
