@@ -199,6 +199,12 @@ cannot block commits on socket output. The connection cap and reply
 timeouts still apply. The limit on event buffers does not limit the
 size of the persistent journal or the idempotency map.
 
+## Read past revisions and manage access
+
+Use `DIAGONAL AT revision` or `CONTRACT id AT revision`. The full key
+file is authoritative on startup. See [agent history](agent-history.md)
+for suspension, reactivation, retained data and compatibility limits.
+
 ## Storage and evidence
 
 The [agent book](../crates/diagonal-store/src/agents.rs) uses a separate

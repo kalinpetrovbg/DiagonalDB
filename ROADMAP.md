@@ -8,8 +8,8 @@ query rather than reconciliation logic duplicated across agents. The
 [exchange book](docs/exchanges.md) and [operator comparison](docs/operator-workflow.md)
 establish the existing numeric foundation, not an AI performance claim.
 
-**[Step 20E](#20e-agent-state-history-and-recovery-p1) comes next.**
-Verify agent history, authorization changes, retention and recovery.
+**[Step 20F](#20f-a2a-and-mcp-integration-p1) comes next.**
+Connect independent agents through documented client and protocol adapters.
 Keep the interactive matrix deferred. Public release and distributed
 storage still depend on the 20G and 20H decision gate.
 
@@ -18,7 +18,7 @@ storage still depend on the 20G and 20H decision gate.
 | [1. Performance and reliability](#phase-1-performance-and-reliability) | 1–11 | Initial measurements complete | How much traffic can one machine handle, and what survives a crash? |
 | [2. Two-sided reconciliation](#phase-2-two-sided-reconciliation) | 12–16 | Complete for the first workflow | When does a computed diagonal save work for a real application? |
 | [3. Client foundations and public release](#phase-3-a-public-release) | 17–22 | 17–20 complete; 21 deferred, 22 gated | Can an agent application deploy and use DiagonalDB safely? |
-| [3A. AI Agents-First reconciliation](#phase-3a-ai-agents-first-reconciliation-engine) | 20A–20H | 20A–20D complete locally, 20E next | Does native reconciliation outperform or simplify equivalent agent workflows? |
+| [3A. AI Agents-First reconciliation](#phase-3a-ai-agents-first-reconciliation-engine) | 20A–20H | 20A–20E complete locally, 20F next | Does native reconciliation outperform or simplify equivalent agent workflows? |
 | [4. Distributed storage](#phase-4-distributed-storage) | 23–26 | Gated on agent validation | Can we preserve the same answers across nodes and failures? |
 
 The sequence can change as we learn. When a step closes, link its evidence
@@ -212,6 +212,11 @@ Verify no silent gaps, no cross-tenant events and bounded resource use
 under slow consumers.
 
 ### 20E. Agent state history and recovery (P1)
+
+**Complete for local process recovery with full retention.** The
+[history study](docs/agent-history.md) covers access intervals, deadline
+snapshots, storage growth and all eight process stops. Bounded history
+and power-loss testing remain separate work.
 
 Extend revision queries and persistence to contracts, authorization
 changes and deadline transitions. Define history retention, snapshots,
