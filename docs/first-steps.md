@@ -175,6 +175,8 @@ python -B docs/check_calibration.py --check
 
 Run the [live delivery checks](agentbench.md#live-delivery) with Docker
 to verify subscriptions and restart recovery for all four implementations.
+The [paced trial guide](agentbench.md#paced-trials) includes a short
+instrument check and explains how to verify the saved samples offline.
 
 ## Earlier storage experiments
 

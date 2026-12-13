@@ -336,6 +336,77 @@ benchmarks idle.
 python -B crates/diagonal-bench/agentbench/calibrate.py target/calibration
 ```
 
+## Paced trials
+
+Use the [trial runner](../crates/diagonal-bench/agentbench/score.py)
+on the calibrated host with the same Docker images. Every trial creates
+four fresh stores, applies the same deterministic input to each and
+stops each engine after half of its tasks. The client preserves the
+cursors across the stop. Use an unused directory for every new run.
+
+Start with a short instrument check. It uses 400 tasks per engine and
+always marks the comparison ineligible for scoring.
+
+```sh
+python -B crates/diagonal-bench/agentbench/score.py target/smoke --smoke
+python -B crates/diagonal-bench/agentbench/score.py target/smoke --verify
+```
+
+At [revision 55b1491](https://github.com/kalinpetrovbg/DiagonalDB/commit/55b149133449c4c181148a143db5091792cfa440)
+the ring check matched 4,371 replies and 198 live batches per engine,
+including the midpoint restart. The offline check recomputed all
+summaries. Each engine had only four scheduled list queries. That
+sample cannot support a comparison of p99 latency. An earlier attempt
+stopped at the first telemetry handshake because the Linux client
+received a Windows line ending. The retry used fresh stores.
+
+For a full cell choose `ring`, `uniform` or `hub` and seed 41, 73 or 107.
+The example below runs **100,000 tasks per engine**. At 39 tasks per
+second the four active intervals alone take about 2 hours 51 minutes
+in total. Reserve additional time for generating traces, compilation,
+recovery, end-of-run reads and audit.
+
+```sh
+python -B crates/diagonal-bench/agentbench/score.py target/ring-41 --full --graph ring --seed 41
+python -B crates/diagonal-bench/agentbench/score.py target/ring-41 --verify
+```
+
+The [measured client](../crates/diagonal-bench/agentbench/measured.py)
+schedules each half against a monotonic clock. An overdue start runs
+immediately. A missed start means earlier work was still in progress
+when the next task was due. The lag sample also includes oversleep
+when the client had time to wait. The first command is due at the
+scheduled task start. Subsequent dependent commands are due when the
+previous result has been processed.
+
+The output includes per-engine inputs and summaries in JSON, raw
+compressed CSV samples before and after the restart, and an overall
+rate check. Each CSV gives the task, metric, issued command, offset
+within the active interval and duration in nanoseconds. Visible reads
+include the acknowledgement and the verifying point read. A separate
+thread timestamps each received durable batch at the feed connection
+before the main thread compares it with the expected reply. Timing
+includes client request encoding, transport, response parsing and the
+cost of checking results. A rate match alone cannot pass the [decision
+rule](#decision-rule).
+
+The runner records server cgroup CPU deltas and client process CPU.
+CPU samples include a small cost for the server counters. The server
+probe records the allocated data directory size in KiB, cgroup memory
+peak in bytes and the resident high water marks in KiB of processes
+visible at each boundary. Peaks can include startup, input staging
+and filesystem cache. Short-lived processes can exit between probes.
+The Rust build runs in a separate container. Recovery starts before
+the engine container restarts and ends when the host learns that the
+client verified the first snapshot. This interval includes staging a
+new client, connection setup and the preceding journal comparison.
+Journal checks and replay also have separate timers.
+
+Use `--verify` to recompute the latency summaries, throughput and
+eligibility from the saved samples and counters without starting Docker.
+This verifies the recorded measurements. Repeating the database checks
+requires a new live run.
+
 ## Decision rule
 
 1. Any wrong reply, lost acknowledgement, missing event, duplicate
