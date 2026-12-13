@@ -65,11 +65,12 @@ def _decode(value):
     return int(value)
 
 
-class Client:
+class _Session:
     """One site and one blocking command at a time. Writes are never retried."""
 
-    def __init__(self, site, key, host="127.0.0.1", port=7654, timeout=10):
+    def __init__(self, site, key, host="127.0.0.1", port=7654, timeout=10, *, tenant=None):
         self.site = _name(site)
+        self._identity = (self.site,) if tenant is None else (_name(tenant), self.site)
         if not isinstance(key, str) or not re.fullmatch(r"[0-9a-fA-F]{64}", key):
             raise ValueError("Invalid key")
         self._key = key
@@ -82,7 +83,7 @@ class Client:
         self._socket = socket.create_connection(self._address, self._timeout)
         try:
             self._file = self._socket.makefile("rb")
-            self._call("AUTH", self.site, self._key)
+            self._call("AUTH", *self._identity, self._key)
         except Exception:
             self.close()
             raise
@@ -123,17 +124,22 @@ class Client:
             revision, count, partners = map(int, header[1:])
             if not 0 <= count <= 2**20 or not 0 <= partners <= count:
                 raise ConnectionError("Invalid row or partner count")
-            rows = []
-            for _ in range(count):
-                rev, period, id_, sender, receiver, sent, received = self._line()
-                rows.append(Row(int(rev), period, id_, sender, receiver,
-                                _decode(sent), _decode(received)))
-            return Result(revision, partners, tuple(rows))
+            return revision, partners, [self._line() for _ in range(count)]
         except ServerError:
             raise
         except Exception:
             self.close()
             raise
+
+
+class Client(_Session):
+    """Synchronous client for numeric deliveries."""
+
+    def _call(self, *fields, at=None):
+        revision, partners, replies = super()._call(*fields, at=at)
+        rows = [Row(int(rev), period, id_, sender, receiver, _decode(sent), _decode(received))
+                for rev, period, id_, sender, receiver, sent, received in replies]
+        return Result(revision, partners, tuple(rows))
 
     def report(self, period, id, sender, receiver, quantity):
         return self._call("REPORT", _name(period), _name(id), _name(sender), _name(receiver),
