@@ -40,6 +40,7 @@ plaintext. Keep them on a trusted machine.
 |---|---|
 | Do recipients get the correct events after reconnecting? | [AgentBench live delivery](agentbench.md#live-delivery) and [the authenticated protocol](agent-contracts.md#storage-and-evidence) |
 | How much custom code does the agent workflow take? | [Source ranges and measured totals](agentbench.md#source-count-results) |
+| How are the agent trial rates chosen? | [Calibration data and limits](agentbench.md#calibration-for-the-first-comparisons) |
 | What survives a process crash? | [Agent journal recovery](agent-history.md#process-termination-and-compatibility) and [paired store recovery](process-recovery.md) |
 | What happens with published electricity reports? | [EIA-930 replay](phase2-reconciliation.md) and [operator workflow comparison](operator-workflow.md) |
 | How do the read index and storage layout affect costs? | [Read policy, lane placement and SQL](paired-experiments.md) |

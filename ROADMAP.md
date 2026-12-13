@@ -10,9 +10,9 @@ incompatible outcomes and missed deadlines. The [agent API](docs/agent-contracts
 builds on the same paired matrix as the [delivery workflow](docs/exchanges.md).
 
 **[Step 20G](#20g-agentbench-p0-decision-gate) is in progress.**
-The local agents, live subscription checks and first application code
-count are complete. The next measurement is a calibration with a
-10,000-task prefix before the first matched 100,000-task comparisons.
+The [calibration](docs/agentbench.md#calibration-for-the-first-comparisons)
+sets the first matched trials at 39 tasks/s on the ring, 40 on the
+uniform graph and 37 on the hub. The next comparison uses 100,000 tasks.
 The interactive matrix remains deferred. Public release and distributed
 storage depend on reviewing the 20G and 20H results.
 
@@ -260,7 +260,8 @@ Redis implementations, a PostgreSQL scan control and the scoring rules.
 | Correctness | [Three live traces](docs/agentbench.md#live-delivery) matched all 13,792 replies per implementation. The hub, ring and uniform graphs each used 100 simulated agents and 400 tasks. |
 | Delivery and recovery | Each implementation matched 769 wakeups and 1,238 live recipient batches. The 12 process restarts preserved every acknowledged journal entry checked. Power loss remains untested. |
 | Application code | The [pinned source count](docs/agentbench.md#source-count-results) is 144 lines for DiagonalDB, 226 for PostgreSQL and 202 for Redis. The 50% reduction target was missed against both alternatives. |
-| Performance | Calibrate the offered rate on the same prefix for each indexed implementation. Then run three seeds on each of three graphs with 100 agents, 100,000 tasks, 10% final conflicts and 5% disconnected subscribers. Publish the raw results and mismatched or failed trials. |
+| Calibration | All 714,312 replies matched across nine 10,000-task runs. PostgreSQL completed the active portion fastest on all three graphs. The [raw intervals](docs/agentbench.md#calibration-for-the-first-comparisons) determine the common offered rates. |
+| Performance | Run three seeds on each of three graphs with 100 agents, 100,000 tasks, 10% final conflicts and 5% disconnected subscribers. Publish the raw results and mismatched or failed trials. |
 | Expansion | Evaluate the remaining densities, disconnect rates and larger tiers using the [frozen plan](docs/agentbench.md#frozen-comparison-plan). Keep resource limits and omissions visible. |
 
 | Dimension | Planned workload |

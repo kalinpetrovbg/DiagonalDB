@@ -170,6 +170,7 @@ Git history for the pinned implementation.
 python -B -m unittest discover -s crates/diagonal-bench/agentbench
 python -B crates/diagonal-bench/agentbench/count_logic.py
 python -B docs/check_agentbench.py --check
+python -B docs/check_calibration.py --check
 ```
 
 Run the [live delivery checks](agentbench.md#live-delivery) with Docker
