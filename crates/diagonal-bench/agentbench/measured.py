@@ -67,7 +67,7 @@ class Schedule:
 def boundary(label):
     # The host snapshots the database cgroup outside the timed interval.
     print(label, flush=True)
-    require(input() == "OK", "telemetry handshake failed")
+    require(input().rstrip("\r") == "OK", "telemetry handshake failed")
 
 
 class Trial:

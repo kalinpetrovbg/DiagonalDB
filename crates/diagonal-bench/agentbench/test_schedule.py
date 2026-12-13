@@ -1,12 +1,20 @@
 """Deterministic tests for pacing and sample eligibility."""
 from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
-from measured import Schedule, ReceiptClock
+from measured import Schedule, ReceiptClock, boundary
 from score import comparison, percentile
 
 
 class PlanningTest(unittest.TestCase):
+    def test_windows_host_can_release_the_linux_driver(self):
+        with patch("builtins.input", side_effect=["OK\r", "OK", "ERROR"]), patch("builtins.print"):
+            boundary("START")
+            boundary("STOP")
+            with self.assertRaises(RuntimeError):
+                boundary("START")
+
     def test_schedule_includes_backlog(self):
         ticks = [1_000_000_000]
 
