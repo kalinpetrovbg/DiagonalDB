@@ -312,10 +312,9 @@ docker run -i --rm -v diagonaldb-paired:/data diagonaldb-mcp
 ## Read and write costs
 
 The following measurements cover the current storage engine and numeric
-reconciliation workflows. Multi-agent workloads have a separate plan. The
-[AgentBench plan](ROADMAP.md#20g-agentbench-p0-decision-gate) will compare equivalent
-agent reconciliation semantics against optimized alternatives before
-claiming a competitive advantage.
+reconciliation workflows. In the [AgentBench correctness check](docs/agentbench.md),
+DiagonalDB, PostgreSQL and Redis each matched all 4,474 expected replies
+across a process restart. The performance comparison remains open.
 
 Maintaining the counts and index saves work when listing a few differences
 repeatedly. It also costs extra writes and storage.
