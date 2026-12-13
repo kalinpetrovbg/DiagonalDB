@@ -37,6 +37,7 @@ mod fault;
 mod graph;
 mod hot;
 mod interchange;
+mod operator_workflow;
 mod paired;
 mod paired_placement;
 mod phase0d;
@@ -529,6 +530,10 @@ fn run_graph(scale: usize) {
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().is_some_and(|arg| arg == "operator-workflow") {
+        operator_workflow::run().expect("operator benchmark");
+        return;
+    }
     if args.first().is_some_and(|arg| arg == "interchange") {
         interchange::run();
         return;
