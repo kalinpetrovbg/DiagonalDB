@@ -167,13 +167,52 @@ fn trial(matrix: &Matrix, trace: &[Vec<super::Edit>], timed: bool) -> String {
     format!("{writers},{timed},{n},{reads},{elapsed:.3},{p50:.3},{p99:.3},{g1},{g2},{g3},{g4},{calls},{sync_p50:.3},{sync_p99:.3},{all},{tail}")
 }
 
-pub(crate) fn run(quick: bool) {
+fn header() {
     println!(concat!(
         "seed,pattern,writers,timed,commits,reads,elapsed_us,commit_p50_us,commit_p99_us,",
         "groups_1,groups_2,groups_3,groups_4,sync_calls,sync_p50_us,sync_p99_us,",
         "total_us,wait_us,write_us,sync_us,overlap_us,",
         "tail_total_us,tail_wait_us,tail_write_us,tail_sync_us,tail_overlap_us"
     ));
+}
+
+pub(crate) fn run_case(args: &[String]) -> Result<(), &'static str> {
+    let quick = args.last().is_some_and(|s| s == "--quick");
+    let usage = "expected SEED independent|strided|hot 1|4 control|profile [--quick]";
+    if args.len() != 4 + usize::from(quick) {
+        return Err(usage);
+    }
+    let seed: u32 = args[0].parse().map_err(|_| usage)?;
+    let pattern = match args[1].as_str() {
+        "independent" => Pattern::Independent,
+        "strided" => Pattern::Strided,
+        "hot" => Pattern::Hot,
+        _ => return Err(usage),
+    };
+    let writers = match args[2].as_str() {
+        "1" => 1,
+        "4" => 4,
+        _ => return Err(usage),
+    };
+    let timed = match args[3].as_str() {
+        "control" => false,
+        "profile" => true,
+        _ => return Err(usage),
+    };
+    let trace = pattern.trace(seed as usize, writers, if quick { 32 } else { 512 });
+    let dir = BenchDir::new();
+    let matrix = Matrix::load_with(&dir, Placement::Diagonal, 8, Durability::Sync);
+    header();
+    println!(
+        "{seed},{},{}",
+        pattern.label(),
+        trial(&matrix, &trace, timed)
+    );
+    Ok(())
+}
+
+pub(crate) fn run(quick: bool) {
+    header();
     for seed in 201..=if quick { 201 } else { 204 } {
         for (i, pattern) in [Pattern::Independent, Pattern::Strided, Pattern::Hot]
             .into_iter()

@@ -549,6 +549,12 @@ fn main() {
         match &args[1..] {
             [] => paired_placement::sync::run(false),
             [flag] if flag == "--quick" => paired_placement::sync::run(true),
+            [flag, rest @ ..] if flag == "--trial" => {
+                if let Err(e) = paired_placement::sync::run_case(rest) {
+                    eprintln!("paired-sync --trial: {e}");
+                    std::process::exit(1);
+                }
+            }
             _ => {
                 eprintln!("usage: paired-sync [--quick]");
                 std::process::exit(1);
