@@ -309,7 +309,7 @@ docker run -i --rm -v diagonaldb-paired:/data diagonaldb-mcp
 
 The following measurements cover the current storage engine and numeric
 reconciliation workflows, not the proposed multi-agent workloads. The
-[AgentBench plan](ROADMAP.md#20g-agentbench) will compare equivalent
+[AgentBench plan](ROADMAP.md#20g-agentbench-p0-decision-gate) will compare equivalent
 agent reconciliation semantics against optimized alternatives before
 claiming a competitive advantage.
 
