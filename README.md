@@ -88,9 +88,11 @@ chosen partners.
 | Recovery | All 12 process restarts preserved every acknowledged journal entry checked. |
 | [Application code](docs/agentbench.md#source-count-results) | 144 lines for DiagonalDB, 226 for indexed PostgreSQL and 202 for Redis. The reduction fell short of the 50% target. |
 
-These checks cover correctness and the amount of custom code in one
-workflow. The [performance comparison](docs/agentbench.md#frozen-comparison-plan)
-starts at 100,000 tasks. Comparative latency and CPU costs remain open.
+In [nine calibration runs](docs/agentbench.md#calibration-for-the-first-comparisons),
+each database processed 10,000 tasks on each graph. PostgreSQL finished
+the active portion fastest on all three. These single runs set the
+offered rates for the 100,000-task trials. Matched latency and CPU
+comparisons remain open.
 The [ERP pilot](ROADMAP.md#20h-real-world-multi-agent-pilot-p0-decision-gate)
 will test the workflow with real agents and sandboxed records.
 

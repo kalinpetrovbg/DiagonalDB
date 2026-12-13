@@ -7,8 +7,9 @@ work a database can remove from agents that must agree on shared tasks.
 The local comparison covers a single tenant and four implementations.
 All four matched the [live traces](#live-delivery). DiagonalDB required
 fewer [application-specific lines](#source-count-results) than either
-indexed alternative. Both reductions fell short of the target. Timing
-and resource measurements remain open.
+indexed alternative. Both reductions fell short of the target. The
+[calibration](#calibration-for-the-first-comparisons) sets the offered
+rates. Matched latency and resource comparisons remain open.
 
 [Reproduce the checks](#reproduce-the-untimed-checks) · [See the workload](#workload-and-answers) · [Review the decision rule](#decision-rule)
 
@@ -273,6 +274,67 @@ trial. Report sample counts, all three trial results and medians of
 paired ratios per cell. Do not pool percentiles across seeds or discard
 slow runs. A percentile with fewer than 1,000 observations is descriptive
 only.
+
+## Calibration for the first comparisons
+
+Before measuring matched latency, run a separate unpaced prefix on each
+indexed implementation. The [calibration runner](../crates/diagonal-bench/agentbench/calibrate.py)
+uses the first 10,000 tasks from each 100,000-task trace with seed 13.
+The complete trace targets 10% final conflicts and 5% disconnected
+subscribers among 100 agents. Drawing the prefix from the full schedule
+preserves the original task order. Its own conflict fraction may vary.
+
+The three runs for each graph use the same commands and the same
+verified subscription client. The clock starts before the first
+submission and stops before reconnect and audit. Each raw interval ends
+at the start of the next task or at the end of active work. It includes
+retries, event handling, point reads and scheduled conflict queries.
+The full journal, snapshots, receipts and contracts are checked after
+each prefix. The prefix ends before the scheduled process restart.
+
+| Graph | Replies per engine including checks | DiagonalDB seconds | PostgreSQL seconds | Redis seconds | Offered tasks/s |
+|---|---:|---:|---:|---:|---:|
+| Ring | 80,168 | 200.588 | 125.879 | 197.996 | 39 |
+| Uniform | 79,814 | 195.628 | 122.108 | 199.321 | 40 |
+| Hub | 78,122 | 198.419 | 128.792 | 213.190 | 37 |
+
+All 714,312 replies across the nine runs matched the independent model.
+PostgreSQL finished the active portion fastest on all three graphs.
+The measurements exclude the final audits and reconnects. All engines
+ran in the same fixed order on a single Docker Desktop host with four
+logical CPUs available to its Linux VM. Run order and host activity
+can affect the results. The PostgreSQL scan control does not set the
+offered rate.
+
+For each row, divide 8,000 by the longest full-precision time in seconds.
+Round down and use at least one task per second. The resulting offer
+applies to all engines, including the separate scan control. These
+single unpaced runs set a load for this machine. They cannot establish
+a latency or CPU advantage.
+
+The [run manifest](data/agentbench-calibration/summary.json) records
+the trace digests, counts, environment, exact image IDs, CPU limits and
+raw elapsed nanoseconds for [the tested revision](https://github.com/kalinpetrovbg/DiagonalDB/commit/1c35f5c084b8276a30ad599d5770dea62cd45fd7).
+The compressed CSV files contain one row per task in submission order
+with independent interval columns in nanoseconds for DiagonalDB,
+PostgreSQL and Redis. Download the [ring](data/agentbench-calibration/ring.csv.gz),
+[uniform](data/agentbench-calibration/uniform.csv.gz) and
+[hub](data/agentbench-calibration/hub.csv.gz) samples.
+
+Check the saved results with Python 3.14 and no running databases.
+
+```sh
+python -B docs/check_calibration.py --check
+```
+
+To collect a new run, start from a clean Git checkout with the four
+container images in the manifest available locally. Use an unused
+destination. Allow the engines to run serially and leave other
+benchmarks idle.
+
+```sh
+python -B crates/diagonal-bench/agentbench/calibrate.py target/calibration
+```
 
 ## Decision rule
 

@@ -29,13 +29,17 @@ def bundle(config, checks):
     return out.getvalue()
 
 
-def phase(engine, cid, config, checks, first):
+def run_client(engine, cid, config, checks, first, timeout=300):
     config["sha"] = connect(engine, cid, first, loopback=True)
     raw = docker("run", "--rm", "-i", "--network=container:" + cid, "--cpus=1",
                  "--memory=1g", "--memory-swap=1g", "-w", "/tmp/driver", PYTHON,
                  "sh", "-ec", "tar xf - && python3 -B subscriber.py",
-                 data=bundle(config, checks), timeout=300)
-    result = json.loads(raw)
+                 data=bundle(config, checks), timeout=timeout)
+    return json.loads(raw)
+
+
+def phase(engine, cid, config, checks, first):
+    result = run_client(engine, cid, config, checks, first)
     config["cursors"] = result["cursors"]
     return result["counts"]
 
