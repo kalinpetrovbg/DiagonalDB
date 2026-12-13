@@ -1,7 +1,9 @@
 //! Trusted line adapter for the deterministic, single-tenant benchmark.
-//! Do not expose this protocol to network clients.
+//! The optional loopback transport is only for a network-isolated container.
 use diagonal_store::agents::{Action, AgentBook, Contract, Identity, Result};
-use std::io::{self, BufRead, Write};
+use std::io::{self, BufRead, BufReader, Write};
+use std::net::{TcpListener, TcpStream};
+use std::sync::{Arc, Mutex};
 
 const TENANT: &str = "bench";
 
@@ -74,11 +76,77 @@ fn run(book: &mut AgentBook, line: &str) -> Result<String> {
     Ok(format!("OK {revision}"))
 }
 
+fn channel(listener: &TcpListener, role: &str) -> io::Result<TcpStream> {
+    let (mut socket, _) = listener.accept()?;
+    socket.set_nodelay(true)?;
+    let mut request = String::new();
+    BufReader::new(&socket).read_line(&mut request)?;
+    if request.trim_end() != role {
+        return Err(io::Error::other("unexpected benchmark connection role"));
+    }
+    writeln!(socket, "READY")?;
+    Ok(socket)
+}
+
+fn serve(book: AgentBook) -> io::Result<()> {
+    let listener = TcpListener::bind(("127.0.0.1", 7658))?;
+    let book = Arc::new(Mutex::new(book));
+    loop {
+        let mut notices = channel(&listener, "SUBSCRIBE")?;
+        let mut feeds = channel(&listener, "FEEDS")?;
+        let mut client = channel(&listener, "COMMAND")?;
+        let reader = Arc::clone(&book);
+        let worker = std::thread::spawn(move || -> io::Result<()> {
+            for line in BufReader::new(feeds.try_clone()?).lines() {
+                let line = line?;
+                if !line.starts_with("WATCH ") {
+                    return Err(io::Error::other("feed connection only accepts WATCH"));
+                }
+                let reply =
+                    run(&mut reader.lock().unwrap(), &line).unwrap_or_else(|e| format!("ERR {e}"));
+                writeln!(feeds, "{reply}")?;
+            }
+            Ok(())
+        });
+        let mut sent = book.lock().unwrap().bench_notice(TENANT).map_or(0, |n| n.0);
+        for line in BufReader::new(client.try_clone()?).lines() {
+            let line = line?;
+            if line == "BARRIER" {
+                writeln!(notices, "END")?;
+                writeln!(client, "OK")?;
+                continue;
+            }
+            let (reply, notice) = {
+                let mut db = book.lock().unwrap();
+                let reply = run(&mut db, &line).unwrap_or_else(|e| format!("ERR {e}"));
+                let notice = db.bench_notice(TENANT).and_then(|(rev, a, b)| {
+                    if rev <= sent {
+                        return None;
+                    }
+                    sent = rev;
+                    Some(format!("{rev} {a} {b}"))
+                });
+                (reply, notice)
+            };
+            if let Some(message) = notice {
+                writeln!(notices, "{message}")?;
+            }
+            writeln!(client, "{reply}")?;
+        }
+        worker
+            .join()
+            .map_err(|_| io::Error::other("feed thread failed"))??;
+    }
+}
+
 fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
     let path = std::env::args_os()
         .nth(1)
         .ok_or("expected data directory")?;
     let mut book = AgentBook::open(path)?;
+    if std::env::args_os().nth(2).as_deref() == Some("--isolated-loopback".as_ref()) {
+        return Ok(serve(book)?);
+    }
     let mut stdout = io::stdout().lock();
     for line in io::stdin().lock().lines() {
         let reply = run(&mut book, &line?).unwrap_or_else(|e| format!("ERR {e}"));

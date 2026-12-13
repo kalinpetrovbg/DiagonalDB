@@ -57,6 +57,14 @@ impl super::Tenant {
             (true, Status::Resolved | Status::Withdrawn) => Kind::Resolved,
             _ => return,
         };
+        #[cfg(feature = "bench-internals")]
+        {
+            self.latest_notice = Some((
+                contract.revision,
+                contract.requester.clone(),
+                contract.executor.clone(),
+            ));
+        }
         for agent in [&contract.requester, &contract.executor] {
             if self.disabled.contains(agent) {
                 continue;
@@ -70,6 +78,15 @@ impl super::Tenant {
 }
 
 impl AgentBook {
+    /// Trusted single-writer benchmark only. Wake a multiplexed subscriber
+    /// after a transition. The durable per-agent feed supplies the actual rows.
+    #[cfg(feature = "bench-internals")]
+    #[doc(hidden)]
+    pub fn bench_notice(&self, tenant: &str) -> Option<(u64, &str, &str)> {
+        let (revision, owner, worker) = self.tenants.get(tenant)?.latest_notice.as_ref()?;
+        Some((*revision, owner, worker))
+    }
+
     pub fn revision(&self, who: &Identity) -> Result<u64> {
         Ok(self.authorized(who)?.revision)
     }

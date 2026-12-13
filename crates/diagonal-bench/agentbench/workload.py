@@ -20,6 +20,7 @@ class Check:
     command: str
     reply: str
     group: str
+    notice: str = ""
 
 
 def trace(case):
@@ -66,7 +67,12 @@ def trace(case):
         yield check(line, "submit")
         if reference.rev == before:
             return
-        yield check(f"GET {owner} {task}", "visible")
+        observed = check(f"GET {owner} {task}", "visible")
+        changes = reference.events[owner]
+        if changes and changes[-1][0] == reference.rev:
+            observed = Check(observed.command, observed.reply, observed.group,
+                             f"{reference.rev} {owner} {worker}")
+        yield observed
         for member in (owner, worker):
             events = reference.events[member]
             if member not in offline and events and events[-1][0] == reference.rev:
