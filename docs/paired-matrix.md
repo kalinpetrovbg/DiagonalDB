@@ -20,6 +20,8 @@ The [warehouse fixture](../crates/diagonal-bench/data/warehouse.csv) represents
 one day. Each row is a reporter. The opposite cells are two reports about
 the **same** shipment. There is only one shipment direction per pair in this
 example. The row name identifies the author, who can be the sender or receiver.
+To keep multiple delivery IDs and revisit earlier reports, use the
+[exchange book](exchanges.md) built on the paired matrix.
 
 ![Cases reported by four warehouses before and after the two corrections](img/warehouse.svg)
 

@@ -17,7 +17,7 @@ In a [synthetic benchmark](#read-and-write-costs) with **8,192 partners**,
 the median time to retrieve both reported values for **all 82 mismatched
 pairs** was **32.70 µs**.
 
-[Run the demo](#try-it) · [Explore use cases](#when-it-fits) · [Replay real data](#electricity-interchange) · [Embed in Rust](#rust-api) · [Connect via MCP](#mcp-server) · [See benchmarks](#read-and-write-costs) · [Roadmap](ROADMAP.md)
+[Run the demo](#try-it) · [Track deliveries](#when-the-totals-agree) · [Explore use cases](#when-it-fits) · [Replay real data](#electricity-interchange) · [Embed in Rust](#rust-api) · [Connect via MCP](#mcp-server) · [See benchmarks](#read-and-write-costs) · [Roadmap](ROADMAP.md)
 
 ## Try it
 
@@ -45,6 +45,30 @@ The demo uses a temporary directory, reopens the store after each batch
 and checks every result.
 
 [Inspect the input CSV](crates/diagonal-bench/data/warehouse.csv) · [Try your own reports](docs/first-steps.md#prepare-a-first-sample)
+
+## When the totals agree
+
+**London and Paris both report 200 cases. Two deliveries still need
+attention.** Paris counted two fewer cases on delivery A and two more on
+B. The errors cancel out in a daily total.
+
+| Delivery | London sent | Paris received |
+|---|---:|---:|
+| A | 120 | 118 |
+| B | 80 | 82 |
+
+With the Rust [exchange book](docs/exchanges.md), one call to
+`book.diagonal("Paris")?` returns both deliveries and a count of **one
+partner**. Revisit the list at an earlier revision or subscribe to
+changes. If the connection drops, resume from the last revision you
+processed.
+
+```sh
+cargo run --locked -p diagonal-store --example deliveries
+```
+
+The demo corrects both deliveries, replays a missed update after a
+restart and confirms that the original reports remain available.
 
 ## Why the diagonal matters
 
@@ -95,11 +119,12 @@ corrects a report.
 A matrix stores **one current scalar per side per pair**. Agree on the
 identifiers, units and period before writing. If two warehouses exchange
 several shipments a day, comparing daily totals can hide an error on an
-individual shipment. Keep the delivery records if you need that detail.
+individual shipment. Use an [exchange book](docs/exchanges.md) for a
+shared delivery ID and a history of corrections across periods.
 
 Comparison is exact and type-sensitive. A stored null differs from an absent
 report. If neither side reports, the database has no evidence of a transfer.
-Your application supplies any expected schedule, tolerances and audit history.
+Your application supplies any expected schedule, tolerances and reporter identity.
 An operator still decides which report to correct.
 
 ## Electricity interchange

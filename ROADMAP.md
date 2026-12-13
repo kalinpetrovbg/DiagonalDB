@@ -6,13 +6,14 @@ DiagonalDB answers this in one query for
 goal is to answer the same question across repeated deliveries, late
 reports and corrections while the database maintains the list of differences.
 
-**[Step 12](#12-keep-pair-history-across-deliveries-and-periods) comes next.**
-Keep individual exchanges distinguishable when their daily totals agree.
+**[Step 15](#15-compare-complete-workflows-with-postgresql-and-clickhouse)
+comes next.** Compare an operator's full reconciliation workflow with
+PostgreSQL and ClickHouse using the same electricity reports.
 
 | Phase | Steps | Status | What we want to learn |
 |---|---|---|---|
 | [1. Performance and reliability](#phase-1-performance-and-reliability) | 1–11 | Initial measurements complete | How much traffic can one machine handle, and what survives a crash? |
-| [2. Two-sided reconciliation](#phase-2-two-sided-reconciliation) | 12–16 | 12 next | When does a computed diagonal save work for a real application? |
+| [2. Two-sided reconciliation](#phase-2-two-sided-reconciliation) | 12–16 | 12–14 complete, 15 next | When does a computed diagonal save work for a real application? |
 | [3. A public release](#phase-3-a-public-release) | 17–22 | Proposed for v1.0 | Can a team deploy and use DiagonalDB from its own application? |
 | [4. Distributed storage](#phase-4-distributed-storage) | 23–26 | Longer term | Can we preserve the same answers across nodes and failures? |
 
@@ -76,33 +77,29 @@ need attention?** Daily totals can hide two errors that cancel out.
 | B | 80 | 82 | +2 cases |
 | **Daily total** | **200** | **200** | **Totals agree** |
 
-The [current matrix](docs/paired-matrix.md#invariant) counts distinct
-partners with differing reports. The proposed delivery view must identify
-both shipments while making clear that Paris has only one affected partner.
+The [base matrix](docs/paired-matrix.md#invariant) counts distinct partners
+with differing reports. The [exchange book](docs/exchanges.md) identifies
+both shipments and shows that Paris has only one affected partner.
 
 ### 12. Keep pair history across deliveries and periods
 
-Give each exchange a shared identifier and distinguish the reporting
-period from the time a correction arrived. Replay the example above.
-When Paris corrects A to 120, only B should remain open. After Paris
-corrects B to 80, both partners should see zero discrepancies. A query
-for the original state must still show both differences after compaction
-and restart.
+**Complete.** The [delivery demo](crates/diagonal-store/examples/deliveries.rs)
+distinguishes reporting period and delivery ID from arrival time. A
+correction clears A while B stays open. After both corrections the
+original revision still shows both differences across compaction and restart.
 
 ### 13. Detect discrepancies in real time
 
-Build on the counts already updated at commit time. Identify when a
-discrepancy opens, changes or clears. Test missing reports, late arrivals,
-duplicates and corrections. A repeated identical report must leave the
-state unchanged. After each batch, compare both sides with an independent
-replay. A transfer missing from both sides requires an expected schedule.
+**Complete.** Each committed batch detects opened, changed and cleared
+differences. Identical retries leave the revision unchanged. The
+[exchange tests](crates/diagonal-store/tests/exchanges.rs) compare both
+sites with an independent map after 96 batches.
 
 ### 14. Subscribe to diagonal changes
 
-Let an application follow one site's discrepancies from a known snapshot.
-Disconnect a Paris subscriber, correct A, then reconnect. The subscriber
-must recover the same open list as a fresh query. Document ordering,
-duplicate handling and how to resume when history has expired.
+**Complete for embedded Rust.** A [subscription](docs/exchanges.md#follow-an-operators-list)
+delivers missed revisions before live updates. Tests cover a disconnected
+Paris reader, a restart and an overflowing queue. All revisions are retained.
 
 ### 15. Compare complete workflows with PostgreSQL and ClickHouse
 
