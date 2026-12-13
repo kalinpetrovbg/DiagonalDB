@@ -17,13 +17,15 @@
 //! cargo run --release -p diagonal-bench -- pilot    # replay warehouse statements and check the index
 //! cargo run --release -p diagonal-bench -- density  # paired read costs at different mismatch rates (CSV)
 //! cargo run --release -p diagonal-bench -- density --snapshot # compare the native and two-call scans
+//! cargo run --release -p diagonal-bench -- density --policy # test a read policy on different store states
 //! cargo run --release -p diagonal-bench -- hot      # many writers on a few hot entities
 //! cargo run --release -p diagonal-bench -- placement # Phase 1f: does the diagonal earn its place?
 //! cargo run --release -p diagonal-bench -- --quick # smaller runs
 //! ```
 //!
-//! Benchmarks print Markdown except for the density experiment, which prints CSV.
+//! The density experiments print CSV.
 
+mod density_policy;
 mod engine;
 mod fault;
 mod graph;
@@ -534,7 +536,11 @@ fn main() {
     let has = |s: &str| args.iter().any(|a| a == s);
     let scale = if has("--quick") { 10 } else { 1 };
     if has("density") {
-        paired::density(scale, has("--snapshot"));
+        if has("--policy") {
+            density_policy::run(has("--quick"));
+        } else {
+            paired::density(scale, has("--snapshot"));
+        }
         return;
     }
     let any_mode = has("sim")

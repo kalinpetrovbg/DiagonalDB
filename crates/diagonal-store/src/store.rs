@@ -1274,6 +1274,27 @@ impl Store {
         })
     }
 
+    /// Benchmark candidate. The catalog size minus this site is an upper
+    /// bound on the number of partners, even for one-sided statements.
+    /// Both the decision and the chosen read share a single snapshot.
+    #[cfg(feature = "bench-internals")]
+    #[doc(hidden)]
+    pub fn benchmark_diagonal(&self, name: &str) -> Result<(bool, Vec<Difference>)> {
+        self.paired_read(name, |cat, id, ts| {
+            let Some(Value::Int(count)) = self.value_at(id, id, ts) else {
+                return Err(corrupt("missing disagreement count"));
+            };
+            if count == 0 {
+                return Ok((false, Vec::new()));
+            }
+            if count >= 1024 && count >= ((cat.rows.len() as i64 - 1) * 4 + 4) / 5 {
+                Ok((true, self.scanned_at(cat, id, ts)))
+            } else {
+                Ok((false, self.indexed_at(cat, id, ts)))
+            }
+        })
+    }
+
     fn indexed_at(&self, cat: &Catalog, id: RowId, ts: Ts) -> Vec<Difference> {
         let mut out = Vec::new();
         for lane in self.lanes.iter() {
