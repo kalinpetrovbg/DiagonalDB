@@ -533,6 +533,27 @@ fn write<T>(l: &RwLock<T>) -> RwLockWriteGuard<'_, T> {
     l.write().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// Try the entire sorted set. Never keep a prefix while backing off.
+/// No cell is read or changed until all guards have been acquired.
+fn try_lanes<'a>(
+    lanes: &'a [RwLock<Lane>],
+    ids: &[usize],
+    guards: &mut Vec<RwLockWriteGuard<'a, Lane>>,
+) -> bool {
+    debug_assert!(guards.is_empty());
+    for &id in ids {
+        match lanes[id].try_write() {
+            Ok(guard) => guards.push(guard),
+            Err(TryLockError::Poisoned(err)) => guards.push(err.into_inner()),
+            Err(TryLockError::WouldBlock) => {
+                guards.clear();
+                return false;
+            }
+        }
+    }
+    true
+}
+
 /// The catalog as a transaction sees it while it is planned: shared when
 /// every name the transaction uses exists, exclusive when it adds names.
 enum Cat<'a> {
@@ -871,6 +892,25 @@ impl Store {
         self.seal_if_full()
     }
 
+    fn lock_lanes(&self, ids: &[usize]) -> Vec<RwLockWriteGuard<'_, Lane>> {
+        let mut guards = Vec::with_capacity(ids.len());
+        // A single paired edit can touch up to four lanes. A writer parked
+        // on its last lane can otherwise hold up unrelated edits on its
+        // first one. Keep retries bounded even when a lane stays busy.
+        if self.paired && (2..=4).contains(&ids.len()) {
+            for attempt in 0..8 {
+                if try_lanes(&self.lanes, ids, &mut guards) {
+                    return guards;
+                }
+                for _ in 0..(1 << attempt) {
+                    std::hint::spin_loop();
+                }
+            }
+        }
+        guards.extend(ids.iter().map(|&i| write(&self.lanes[i])));
+        guards
+    }
+
     /// Locks the lanes the batch writes (in ascending order), drops
     /// deletions of cells that do not exist, logs the batch and adds its
     /// versions. Returns the commit timestamp and the end of the log
@@ -889,9 +929,7 @@ impl Store {
         }
         ids.sort_unstable();
         ids.dedup();
-        let mut guards: Vec<RwLockWriteGuard<'_, Lane>> = probe.measure(Stage::Lanes, || {
-            ids.iter().map(|&i| write(&self.lanes[i])).collect()
-        });
+        let mut guards = probe.measure(Stage::Lanes, || self.lock_lanes(&ids));
         let slot = |lane: usize| ids.binary_search(&lane).expect("the lane is locked");
         b.cells
             .retain(|&(r, c), v| v.is_some() || guards[slot(self.lane_of(r, c))].exists(r, c));
@@ -1498,6 +1536,28 @@ impl Drop for Store {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_busy_lane_releases_the_whole_partial_set() {
+        let lanes: Vec<_> = (0..4).map(|_| RwLock::new(Lane::default())).collect();
+        let ids = [0, 2, 3];
+        let mut guards = Vec::new();
+        let busy = read(&lanes[3]);
+        assert!(!try_lanes(&lanes, &ids, &mut guards));
+        assert!(guards.is_empty());
+        assert!(lanes[0].try_write().is_ok());
+        assert!(lanes[2].try_write().is_ok());
+        drop(busy);
+        assert!(try_lanes(&lanes, &ids, &mut guards));
+        assert_eq!(guards.len(), ids.len());
+        for id in ids {
+            assert!(matches!(
+                lanes[id].try_read(),
+                Err(TryLockError::WouldBlock)
+            ));
+        }
+        assert!(lanes[1].try_write().is_ok());
+    }
 
     #[test]
     fn verification_detects_a_bad_counter_and_a_stale_marker() {
