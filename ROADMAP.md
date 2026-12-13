@@ -2,24 +2,25 @@
 
 **The AI Agents-First Database for Autonomous Coordination, State Reconciliation and Conflict Detection.**
 
-The strategic goal is to make outstanding agent-to-agent obligations,
-incompatible reports and missing acknowledgements a native database
-query rather than reconciliation logic duplicated across agents. The
-[exchange book](docs/exchanges.md) and [operator comparison](docs/operator-workflow.md)
-establish the existing numeric foundation, not an AI performance claim.
+[Documentation](docs/README.md) · [Run two agents](docs/agent-adapters.md#run-the-two-process-check) · [AgentBench evidence](docs/agentbench.md#live-delivery)
+
+DiagonalDB records what one agent expects and what another reports.
+The database maintains an actionable list for each participant, including
+incompatible outcomes and missed deadlines. The [agent API](docs/agent-contracts.md)
+builds on the same paired matrix as the [delivery workflow](docs/exchanges.md).
 
 **[Step 20G](#20g-agentbench-p0-decision-gate) is in progress.**
-The [AgentBench protocol](docs/agentbench.md), oracle and comparison
-implementations are available. The [live delivery checks](docs/agentbench.md#live-delivery)
-exercise all four implementations. Calibrate the first tier next.
-Keep the interactive matrix deferred. Public release and distributed
-storage still depend on the 20G and 20H decision gate.
+The local agents, live subscription checks and first application code
+count are complete. The next measurement is a calibration with a
+10,000-task prefix before the first matched 100,000-task comparisons.
+The interactive matrix remains deferred. Public release and distributed
+storage depend on reviewing the 20G and 20H results.
 
 | Phase | Steps | Status | What we want to learn |
 |---|---|---|---|
 | [1. Performance and reliability](#phase-1-performance-and-reliability) | 1–11 | Initial measurements complete | How much traffic can one machine handle, and what survives a crash? |
 | [2. Two-sided reconciliation](#phase-2-two-sided-reconciliation) | 12–16 | Complete for the first workflow | When does a computed diagonal save work for a real application? |
-| [3. Client foundations and public release](#phase-3-a-public-release) | 17–22 | 17–20 complete; 21 deferred, 22 gated | Can an agent application deploy and use DiagonalDB safely? |
+| [3. Client foundations and public release](#phase-3-a-public-release) | 17–22 | 17–20 complete, 21 deferred, 22 gated | Can an agent application deploy and use DiagonalDB safely? |
 | [3A. AI Agents-First reconciliation](#phase-3a-ai-agents-first-reconciliation-engine) | 20A–20H | 20A–20F complete locally, 20G in progress | Does native reconciliation outperform or simplify equivalent agent workflows? |
 | [4. Distributed storage](#phase-4-distributed-storage) | 23–26 | Gated on agent validation | Can we preserve the same answers across nodes and failures? |
 
@@ -126,7 +127,7 @@ speed advantage was established.
 
 The [local server](docs/server.md) joins the [embedded Rust API](README.md#rust-api)
 and [MCP server](README.md#mcp-server). The remaining release work follows the AI Agents-First validation gate.
-The web matrix is an optional diagnostic tool, not the primary interface.
+The optional web matrix remains deferred while the agent workflow is evaluated.
 
 | Step | Deliverable | Acceptance check |
 |---|---|---|
@@ -151,7 +152,7 @@ rotated key. Credentials are provisioned locally.
 
 Define stable, tenant-scoped agent identities independently of process
 instances, authenticated reporter identity, contract ownership and
-authorization. Start with a local, single-node prototype.
+authorization. The current implementation runs on one machine.
 
 **Acceptance:** two independently authenticated clients can register or
 resolve identities and read only their authorized contracts. Reject
@@ -172,7 +173,7 @@ withdrawn states. Distinguish missing, unknown, null and failed. Keep the
 base matrix's count of affected peers separate from the number of open
 contracts. A contract may be valid even when it has no report yet.
 
-**Acceptance:** a reference state machine agrees with the prototype for
+**Acceptance:** the independent reference agrees with the agent book for
 multiple contracts per pair, out-of-order and duplicate messages,
 late acknowledgements, explicit corrections and deadline transitions.
 Preserve existing delivery behavior and test compatibility.
@@ -250,19 +251,17 @@ Verify schema compatibility, authorization and idempotent retries.
 
 ### 20G. AgentBench (P0, decision gate)
 
-**Status.** The [untimed preflight](docs/agentbench.md#reproduce-the-untimed-checks)
-matched 4,474 replies per engine, including a process restart after
-514 acknowledged revisions. The live client also verified 255 wakeups
-and 292 recipient batches in the same hub fixture. Matched rates,
-resource measurements, code counts and the full comparison remain open.
+**In progress.** The [comparison protocol](docs/agentbench.md)
+defines the generators, independent reference, indexed PostgreSQL and
+Redis implementations, a PostgreSQL scan control and the scoring rules.
 
-Publish the workload, acceptance rules, independent oracle and comparison
-implementations before timing. Use the same typed contracts, event
-semantics, durability, history retention, client costs, hardware and
-resource budgets. Compare against PostgreSQL with indexed/materialized
-conflict state maintained transactionally, and Redis with an equivalent
-indexed state and durable event stream. Include a straightforward
-baseline, but do not claim a win over polling alone.
+| Check | Current evidence or next action |
+|---|---|
+| Correctness | [Three live traces](docs/agentbench.md#live-delivery) matched all 13,792 replies per implementation. The hub, ring and uniform graphs each used 100 simulated agents and 400 tasks. |
+| Delivery and recovery | Each implementation matched 769 wakeups and 1,238 live recipient batches. The 12 process restarts preserved every acknowledged journal entry checked. Power loss remains untested. |
+| Application code | The [pinned source count](docs/agentbench.md#source-count-results) is 144 lines for DiagonalDB, 226 for PostgreSQL and 202 for Redis. The 50% reduction target was missed against both alternatives. |
+| Performance | Calibrate the offered rate on the same prefix for each indexed implementation. Then run three seeds on each of three graphs with 100 agents, 100,000 tasks, 10% final conflicts and 5% disconnected subscribers. Publish the raw results and mismatched or failed trials. |
+| Expansion | Evaluate the remaining densities, disconnect rates and larger tiers using the [frozen plan](docs/agentbench.md#frozen-comparison-plan). Keep resource limits and omissions visible. |
 
 | Dimension | Planned workload |
 |---|---|
@@ -272,8 +271,8 @@ baseline, but do not claim a win over polling alone.
 | Faults | Duplicate, late and reordered submissions; 1%, 5%, 10% disconnected agents; process restart |
 | Metrics | Write-to-visible and write-to-notification p50/p95/p99, conflict-query p99, throughput, CPU, peak RSS, disk, recovery time and application-specific reconciliation logic |
 
-Use deterministic simulated agents for reproducibility; separately
-measure real agent runs in 20H. Include varied graph topology, multiple
+Use deterministic simulated agents for reproducibility. Measure real
+agent runs separately in 20H. Include varied graph topology, multiple
 contracts per pair, hot peers and repeated seeded trials. Count messages,
 reconciliation code, LLM calls/tokens and cost only where actually
 measured. Compare optimized event-driven alternatives, not only polling.
@@ -283,15 +282,18 @@ check and zero lost acknowledged commits in tested process-crash
 scenarios. Seek at least 2x lower conflict-query p99 or CPU per equivalent
 workload against optimized alternatives at matched throughput and
 guarantees, without unacceptable write/notification regressions.
-Measure a target of at least 50% less application-specific reconciliation
-logic with a documented counting method. Publish raw results,
-limitations and negative findings. Freeze detailed thresholds and
-workloads before measurement; do not advertise these targets as results.
+Keep the original target of at least 50% less application-specific
+reconciliation code for subsequent comparisons. Publish raw results,
+limitations and negative findings. Apply the [published decision rule](docs/agentbench.md#decision-rule)
+to matched runs. Record any protocol changes before new measurements.
 
 If no meaningful, reproducible advantage emerges, narrow the use case
 or revise the design before proceeding to distributed storage.
 
 ### 20H. Real-world multi-agent pilot (P0, decision gate)
+
+**Planned after the matched comparison.** The current two-process
+example runs deterministic clients without an ERP or a language model.
 
 Build a small ERP-style workflow with finance, accounting, sales,
 inventory and procurement agents, using sandboxed records and reversible
@@ -324,4 +326,4 @@ before evaluating failure scenarios.
 | 25 | High availability | Exercise node loss and network partitions. Verify that conflicting writers cannot both take ownership, check acknowledged writes against the published guarantees and measure failover time. |
 | 26 | Automatic recovery | Replace a failed node, restore a snapshot and replay later changes automatically. Measure time to rejoin and verify the full paired state before returning the node to service. |
 
-[Try the warehouse demo](README.md#try-it) · [Run the engineering checks](docs/first-steps.md#reproduce-the-engineering-checks)
+[Try two agents](README.md#the-agent-to-agent-use-case) · [Try the warehouse demo](README.md#try-it) · [Run the engineering checks](docs/first-steps.md#reproduce-the-engineering-checks)

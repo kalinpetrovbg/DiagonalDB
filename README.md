@@ -10,71 +10,103 @@
 
 *Built for machines. Designed for autonomous collaboration.*
 
-DiagonalDB is a Rust database built around a paired matrix and a computed
-diagonal. Its mission is to make the unresolved state of autonomous
-collaboration directly queryable: **who owes whom a result, whose reports
-disagree, and what needs attention next.**
+DiagonalDB is a Rust database built around a paired matrix. Each agent
+records its own statement. The database keeps a count on the diagonal
+and an index of the tasks that need attention. One `DIAGONAL` query
+returns the open contracts, the reason for each exception and the number
+of partners involved. A correction updates both agents' lists in the
+same transaction.
 
-The engine already maintains two-sided reports, a transactional count of
-unresolved partners, a sparse discrepancy index, and revision history
-through the exchange book. An update that resolves a discrepancy clears
-it for both endpoints. The [local agent API](docs/agent-contracts.md)
-uses this invariant for typed contracts, acknowledgements and reported
-outcomes. It distinguishes open tasks from affected peers.
-
-The embedded Rust API and a loopback server support agent contracts.
-[Agent subscriptions](docs/agent-contracts.md#follow-one-agents-changes)
-can resume after a disconnect. [Python, Node.js and MCP clients](docs/agent-adapters.md)
-can delegate and reconcile contracts. A Node.js adapter imports typed
-outcomes from A2A 0.3.0 tasks. See the [AI Agents-First roadmap](ROADMAP.md#phase-3a-ai-agents-first-reconciliation-engine)
-for acceptance tests and the competitive validation gate.
-
-[Agent use case](#the-agent-to-agent-use-case) · [Run the demo](#try-it) · [Track deliveries](#when-the-totals-agree) · [Explore use cases](#when-it-fits) · [Replay real data](#electricity-interchange) · [Embed in Rust](#rust-api) · [Start with Docker](#local-server) · [Connect via MCP](#mcp-server) · [See benchmarks](#read-and-write-costs) · [Roadmap](ROADMAP.md)
+[Run two agents](#the-agent-to-agent-use-case) · [See the evidence](#agentbench-results) · [Choose an API](#choose-an-api) · [Explore the matrix](#why-the-diagonal-matters) · [Documentation](docs/README.md) · [Roadmap](ROADMAP.md)
 
 ## The agent-to-agent use case
 
-Consider autonomous agents that each own part of an ERP workflow.
-A finance agent requests that an accounting agent post an invoice.
-A sales agent expects inventory to issue 100 units. Each side records
-its own statement rather than trusting another agent's memory.
+**Sales requested 100 units. Inventory reported 98 while sales was offline.**
 
-| Contract | Expected by requester | Reported by executor | Next action |
-|---|---|---|---|
-| Invoice 123 | Posted | Failed | Investigate failure |
-| Stock issue 456 | 100 units | 98 units | Reconcile quantity |
-| Delivery 789 | Acknowledged | Not reported | Wait or escalate after deadline |
+When sales reconnects, it can read the missed change and see exactly
+which request needs a decision. A retry leaves the count unchanged.
 
-Run the [offline agent example](crates/diagonal-store/examples/agents.rs)
-with Rust and Cargo. Finance sees two open contracts with one peer.
-A late acknowledgement and a correction clear both lists after restart.
+| Revision | What happens to `issue-456` | What both agents see |
+|---|---|---|
+| 3 | Sales expects `i:100`. | Pending. No conflict while inventory is working. |
+| 4 | Inventory reports `i:98`. | One open contract with reason `VALUE`. A retry returns revision 4. |
+| 5 | Inventory corrects its report to `i:100`. | Both lists clear. A read at revision 4 still shows the difference. |
 
-```sh
-cargo run --locked -p diagonal-store --example agents
-```
-
-[Try two authenticated agent sessions](docs/agent-contracts.md#try-two-sessions).
-Pending work stays off the diagonal until a deadline passes. An explicit
-failure appears as soon as the executor reports it.
-
-Run the [two-process agent demo](docs/agent-adapters.md#run-the-two-process-check)
-with Python 3.10+, Node.js 20+ and Rust. A sales agent disconnects after
-delegating a request for 100 units. Inventory reports 98. Sales recovers
-the discrepancy after reconnecting and sees the later correction.
+Run this [two-process example](docs/agent-adapters.md#run-the-two-process-check)
+from the repository root with stable Rust, Python 3.10+ and Node.js 20+.
+It creates temporary credentials and starts a local server. No model,
+API key or external ERP is needed.
 
 ```sh
 cargo build --locked -p diagonal-server
 python -B drivers/check_agents.py
 ```
 
-The goal is to centralize deterministic reconciliation in the database
-so that agents can focus on the exceptions. DiagonalDB will not infer
-truth from arbitrary natural language, replace a workflow orchestrator,
-or guarantee that agreeing agents are correct. A contract must define
-the expected outcome, matching rules and authorized reporters.
+Sales uses the Python MCP adapter. Inventory uses a Node.js adapter to
+import a typed result from an A2A task. The [contract rules](docs/agent-contracts.md#transition-rules)
+distinguish a missing report from an explicit null, an unknown outcome
+and a failure. A pending task becomes overdue when the scheduler processes
+its deadline. The agents decide how to investigate and correct a report.
+Agreement alone cannot prove that the stock actually moved.
 
-The existing warehouse and electricity examples below demonstrate the
-underlying two-sided invariant with numeric reports. They are evidence
-for the foundation, not benchmarks of the proposed agent system.
+### Two open contracts, one partner
+
+The [offline Rust example](crates/diagonal-store/examples/agents.rs)
+shows why DiagonalDB keeps two counts. Accounting reports a failed
+invoice and misses a separate acknowledgement deadline. Finance has
+two problems to resolve with the same partner.
+
+```sh
+cargo run --locked -p diagonal-store --example agents
+```
+
+```text
+Finance has 2 open contracts with 1 peer.
+check-124   Overdue   Deadline
+invoice-123   Mismatched   Failed
+After the correction and late acknowledgement both lists are empty.
+```
+
+The example reopens the database before resolving either task. Clients
+can [resume from a saved revision](docs/agent-contracts.md#follow-one-agents-changes)
+within the last 64 changes per agent. A larger gap requires a fresh
+snapshot. [Contract history and retry receipts](docs/agent-history.md#what-is-retained)
+currently have no expiry.
+
+## AgentBench results
+
+The [live delivery checks](docs/agentbench.md#live-delivery) compared
+DiagonalDB, indexed PostgreSQL, Redis and a PostgreSQL scan control
+against an independent model. Each run used 100 simulated agents and
+400 tasks. The three graphs covered a busy hub, a ring and uniformly
+chosen partners.
+
+| What we checked | Result across all three graphs |
+|---|---|
+| Correctness | All 13,792 replies matched per implementation. |
+| Event delivery | All 769 wakeups and 1,238 live recipient batches matched per implementation. |
+| Recovery | All 12 process restarts preserved every acknowledged journal entry checked. |
+| [Application code](docs/agentbench.md#source-count-results) | 144 lines for DiagonalDB, 226 for indexed PostgreSQL and 202 for Redis. The reduction fell short of the 50% target. |
+
+These checks cover correctness and the amount of custom code in one
+workflow. The [performance comparison](docs/agentbench.md#frozen-comparison-plan)
+starts at 100,000 tasks. Comparative latency and CPU costs remain open.
+The [ERP pilot](ROADMAP.md#20h-real-world-multi-agent-pilot-p0-decision-gate)
+will test the workflow with real agents and sandboxed records.
+
+## Choose an API
+
+| What you need | Start here |
+|---|---|
+| Typed tasks, deadlines, corrections and per-agent notifications | [AgentBook and the local agent server](docs/agent-contracts.md) |
+| Agent clients or tools | [Python, Node.js, MCP and A2A task imports](docs/agent-adapters.md) |
+| A distinct ID for each shipment and reporting period | [ExchangeBook](docs/exchanges.md) or [the warehouse service](#local-server) |
+| One current statement per direction and a count of unresolved partners | [Paired matrix in Rust](#rust-api) or [matrix MCP tools](#mcp-server) |
+
+The two server modes have separate credentials and data directories.
+Both use plaintext connections for trusted local use. The agent service
+binds to loopback. The A2A adapter imports structured task results.
+Remote A2A transport and distributed storage remain outside this setup.
 
 ## Try it
 
@@ -149,6 +181,12 @@ in a single transaction. Your application can call `diagonal()` as soon as
 a report arrives, without waiting for a batch comparison. Each paired
 query reads both sides at one snapshot, even during corrections.
 
+The [agent book](docs/paired-matrix.md#how-agents-use-the-diagonal) uses
+two related counts. An agent's links to task IDs identify the individual
+exceptions. The links between agents count how many distinct partners
+are involved. Resolving one task can leave another open with the same
+partner.
+
 ## Four database models, one logistics network
 
 | Database | Data model | A question an operator can ask |
@@ -162,11 +200,12 @@ query reads both sides at one snapshot, even during corrections.
 
 When most interactions agree, a consumer can concentrate on the few that
 need a decision. The current engine keeps this list up to date as each
-side sends or corrects a report. Autonomous agent coordination is the
-strategic direction; the following numeric workflows are supported today.
+side sends or corrects a report. Use the same idea for a delegated task,
+a delivery or a measurement that two systems record independently.
 
 | Application | What you can do with DiagonalDB |
 |---|---|
+| Agent coordination | Follow failed, mismatched and overdue tasks across disconnects and explicit corrections. |
 | Warehouse transfers | Spot short deliveries and follow up on missing receipts before closing the day. |
 | Electricity interchange | Check where grid operators' measurements differ after aligning flow directions. |
 | Intercompany balances | Flag differences between one company's receivable and its partner's payable before closing the books. |
@@ -182,8 +221,10 @@ shared delivery ID and a history of corrections across periods.
 
 Comparison is exact and type-sensitive. A stored null differs from an absent
 report. If neither side reports, the database has no evidence of a transfer.
-Your application supplies any expected schedule, tolerances and reporter identity.
-An operator still decides which report to correct.
+For raw matrix writes, the application supplies the reporter identity
+and any expected schedule. The local agent service authenticates each
+reporter and supports explicit deadlines. The current agent rule compares
+typed outcomes exactly. Define any unit conversions before submission.
 
 ## Electricity interchange
 
@@ -311,10 +352,9 @@ docker run -i --rm -v diagonaldb-paired:/data diagonaldb-mcp
 
 ## Read and write costs
 
-The following measurements cover the current storage engine and numeric
-reconciliation workflows. In the [AgentBench correctness check](docs/agentbench.md),
-DiagonalDB, PostgreSQL and Redis each matched all 4,474 expected replies
-across a process restart. The performance comparison remains open.
+The measurements below cover matrix storage and numeric reconciliation.
+See [AgentBench results](#agentbench-results) for agent contracts and
+event delivery.
 
 Maintaining the counts and index saves work when listing a few differences
 repeatedly. It also costs extra writes and storage.
@@ -379,12 +419,20 @@ average. On the test VM, a synchronization was running during 98.75%
 of their combined commit time. The study also checks that each profiled
 writer waited for its own record to reach the synchronized log.
 
+A [follow-up with 84 trials](docs/sync-groups.md) tested an extra
+100 µs wait under contention. Median throughput rose 9.3% with four
+writers, below the 15% target. The default keeps the original policy.
+The [process recovery test](docs/process-recovery.md) also verified
+acknowledged writes during interrupted commits, sealing and compaction.
+
 ### Single-machine capacity
 
 The [capacity test](docs/capacity.md) loaded **40 million live reports**
 in batches of 1,000, edited eight existing pairs and checked every value
 after reopening the store. On the test VM the sealed store reopened in
-3.13 seconds with a warm operating system cache.
+3.13 seconds with a warm operating system cache. This measures raw
+reports. An agent contract also retains events, receipts and projections,
+so its [storage footprint](docs/agent-history.md#what-is-retained) differs.
 
 ## Development and storage
 
@@ -402,7 +450,9 @@ Keep plain and paired stores in separate directories. The current `DGM2`
 format rejects `DGM1` stores. Use the original reader for older data.
 There is no automatic migration.
 
-- [Pilot, acceptance checks and next experiments](docs/first-steps.md)
+- [Documentation index](docs/README.md) and [first steps](docs/first-steps.md)
+- [Agent contracts](docs/agent-contracts.md), [adapters](docs/agent-adapters.md) and [history](docs/agent-history.md)
+- [AgentBench workload, evidence and decision criteria](docs/agentbench.md)
 - [Pair semantics, measured costs and SQLite control](docs/paired-matrix.md)
 - [Electricity replay and single-snapshot reads](docs/phase2-reconciliation.md)
 - [Choosing a read path, placing writes and comparing indexed SQL](docs/paired-experiments.md)

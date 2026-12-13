@@ -1,9 +1,22 @@
 # Connect two sites to one DiagonalDB server
 
+[Documentation](README.md) · [Warehouse clients](clients.md) · [Agent protocol](agent-contracts.md)
+
 London and Paris can report on the same delivery from separate processes.
 The server owns one [exchange book](exchanges.md), authenticates each
 connection as a site and accepts a statement only for that site. Both
 sides read the same sender and receiver values.
+
+## Choose a server mode
+
+| Mode | Login | Record | Reading changes |
+|---|---|---|---|
+| Deliveries, the default below | `AUTH site token` | Reporting period and delivery ID | `HISTORY` and snapshots at a revision |
+| [Agents](agent-contracts.md#register-a-principal), with `--agents` | `AUTH tenant agent token` | Typed task contract | `WATCH` and snapshots at a revision |
+
+Start separate processes with distinct directories, key files and
+listen addresses to use both. The Compose example starts the delivery
+service. The agent guide explicitly selects port 7655.
 
 ## Start locally
 
@@ -139,5 +152,7 @@ At most 32 connections are served at once. The server closes connections
 on incomplete lines, non-ASCII input, lines over 1,024 bytes including LF
 or socket timeout. Timeouts are 10 seconds on authentication reads and
 writes, and 60 seconds on subsequent reads. These limits apply per socket
-operation. There is no pagination, TLS, remote subscription or replication.
-For large histories use the embedded API and plan for its memory costs.
+operation. This delivery protocol has no pagination or subscription
+command. Use [embedded subscriptions](exchanges.md#follow-an-operators-list)
+to follow a delivery list. Agent mode supports [WATCH](agent-contracts.md#follow-one-agents-changes).
+Both modes use local storage and plaintext connections.

@@ -1,5 +1,7 @@
 # Reconciling electricity reports at one snapshot
 
+[Documentation](README.md) · [Exchange book](exchanges.md) · [Operator comparison](operator-workflow.md)
+
 **An hour of published electricity data contains 180 pairs.** For 108 pairs
 the two reports agree after accounting for direction. For 52 pairs the
 numbers differ. The other 20 have only one report in this extract. The

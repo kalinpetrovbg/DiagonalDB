@@ -1,5 +1,7 @@
 # Diagonal storage and lane placement
 
+[Documentation](README.md) · [Paired matrix](paired-matrix.md) · [Storage engine](phase1-engine.md)
+
 ## 1. Two uses of the diagonal
 
 [Paired matrices](paired-matrix.md) use the main diagonal to store a count for
@@ -8,7 +10,9 @@ row and a column, which lane holds this cell?
 
 The experiments below use dense, synthetic tables. The [storage engine](phase1-engine.md)
 uses sparse tiles and versioned updates. Its default placement uses the same
-lane formula. The failover experiments in section 5 are simulations.
+lane formula. The [agent book](paired-matrix.md#how-agents-use-the-diagonal)
+uses the logical diagonal for counts of open contracts and affected peers.
+Those queries have the same meaning across physical placements.
 
 ## 2. The diagonal layout
 
@@ -89,7 +93,11 @@ engine placement is selected when the directory is created.
 
 ## 5. Failover: what happens when a lane dies
 
-*Design, simulated in Phases 0d and 0e ([phase0d-results.md](phase0d-results.md), [phase0e-results.md](phase0e-results.md)): storage, degraded reads and balance confirmed; faster rebuild rejected; column parity added for scans.*
+> **Simulation scope.** The [row parity](phase0d-results.md) and
+> [column parity](phase0e-results.md) studies compare hypothetical
+> multi-node designs. The running engine has a local write-ahead log.
+> Replication, failover and reconstruction across nodes remain on the
+> [distributed storage roadmap](../ROADMAP.md#phase-4-distributed-storage).
 
 ### The problem is different from a row store
 
@@ -171,13 +179,12 @@ sequenceDiagram
 
 ### Writes and recent data
 
-Parity makes a row write touch `k + p` lanes, which must change together. The
-engine therefore splits data into two tiers, as LSM trees do:
+Parity makes a row write touch `k + p` lanes, which must change together.
+The [write cost model](phase0f-results.md) assumes two tiers.
 
-- **Hot tier:** new writes go to a write-ahead log and a memtable that are
-  **replicated with Raft** (3 copies). Failover here is a Raft leader
-  election, which takes a few hundred milliseconds.
-- **Sealed tier:** when the memtable fills, it is written as diagonal tiles
+- The model assumes a hot tier with a three-copy replicated log and
+  an in-memory table. Its failover scenario assumes a leader election.
+- In the sealed tier, a full in-memory table is written as diagonal tiles
   with parity in one batch, so the parity is computed once per tile instead
   of once per write. Sealed tiles never change in place.
 

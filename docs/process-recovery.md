@@ -1,5 +1,7 @@
 # Recovering a paired store after a process stops
 
+[Documentation](README.md) · [Agent recovery](agent-history.md#process-termination-and-compatibility) · [Live subscription checks](agentbench.md#live-delivery)
+
 **All eight checkpoints passed in three consecutive runs** on Linux
 x86-64 in Docker with Rust 1.100.1 on 2026-12-13. Each run checked
 464 acknowledged batches across eight fresh stores. No acknowledged

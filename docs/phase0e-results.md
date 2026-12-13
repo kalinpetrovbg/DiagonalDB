@@ -1,5 +1,7 @@
 # Phase 0e: parity in the column direction
 
+[Documentation](README.md) · [Earlier layout studies](README.md#earlier-layout-studies) · [Current engine](phase1-engine.md)
+
 *Date: 2026-12-09 · Code: `ColParity` and `RowColParity` in `crates/diagonal-bench/src/fault.rs`, `parity2` mode*
 
 ## Question
@@ -120,7 +122,7 @@ how visible a failure is (Phase 0e).
   direction.
 - Decoding cost was modelled as a flat 2 µs per degraded read; scans that
   decode 1/8 of a column were not charged CPU for it.
-- Writes and parity updates are not modelled yet.
+- [Phase 0f](phase0f-results.md) estimates write and parity costs under a separate set of assumptions.
 
 ## Reproduce
 

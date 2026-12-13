@@ -1,5 +1,7 @@
 # Should synchronized commits form larger groups?
 
+[Documentation](README.md) · [Synchronized commits](sync-commits.md) · [Process recovery](process-recovery.md)
+
 **Keep the current policy.** With four writers the candidate's median
 paired throughput gain was 9.3%, below the 15% target. Its apparent
 48.1% reduction in p99 came with 87.0% variation between the two runs

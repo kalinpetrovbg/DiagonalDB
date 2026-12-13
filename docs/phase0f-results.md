@@ -1,18 +1,24 @@
 # Phase 0f: the write path
 
+[Documentation](README.md) · [Earlier layout studies](README.md#earlier-layout-studies) · [Current engine](phase1-engine.md)
+
 *Date: 2026-12-09 · Code: `crates/diagonal-bench/src/writes.rs`, `writes` mode · Method: analytic model*
 
-## Design
+## Design assumptions
+
+This early cost model assumes a replicated log. The current [local
+engine](phase1-engine.md#files-and-recovery) measures synchronization
+on one machine. The [roadmap](../ROADMAP.md#phase-4-distributed-storage)
+puts replication after the agent workload and pilot decisions.
 
 Parity cannot be updated cell by cell cheaply: changing one cell would mean
 reading and rewriting the parity of its row band and its column stripe on
-other lanes. DiagonalDB therefore never updates sealed data in place.
+other lanes. The model assumes that sealed data stays immutable.
 
 1. **Write-ahead log (hot tier).** Every write is appended to a WAL that is
    replicated with Raft, 3 full copies, committed when a majority has it.
-   The write is acknowledged after commit. A node failure here is a Raft
-   leader election (a few hundred milliseconds), and no acknowledged write
-   is lost.
+   The model assumes acknowledgement after a majority commit and
+   continued access to that majority after one node fails.
 2. **Memtable.** Committed writes are also applied to an in-memory table,
    so they are readable at once.
 3. **Sealing.** When the memtable fills, it is written once as a set of
@@ -70,9 +76,9 @@ xychart-beta
      are sealed;
    - make compaction rarer by sizing tiles to match how agents write (mostly
      appends, few updates).
-4. **No difference in write latency or durability.** All schemes commit
-   through the same Raft WAL, so acknowledged writes survive any single
-   failure the same way, and latency is one Raft round trip.
+4. **The model fixes write latency and durability.** All schemes use
+   the same assumed replicated log. The calculation does not measure
+   how long a real commit or leader election takes.
 
 This is an analytic model, not a measurement. It ignores CPU for encoding
 (Reed-Solomon encoders run at several GB/s per core, well above these

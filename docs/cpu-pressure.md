@@ -1,5 +1,7 @@
 # Four writers under CPU pressure
 
+[Documentation](README.md) · [Concurrent commits](commit-contention.md) · [Group policy](sync-groups.md)
+
 [Cached writes](#write) · [Synchronized writes](#sync) · [Matched comparisons](#matched-comparisons) · [Reproduction](#reproduction)
 
 The [contention study](commit-contention.md) showed that four writers

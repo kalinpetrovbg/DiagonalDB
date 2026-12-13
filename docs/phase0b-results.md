@@ -1,5 +1,7 @@
 # Phase 0b: the banded diagonal
 
+[Documentation](README.md) · [Earlier layout studies](README.md#earlier-layout-studies) · [Current engine](phase1-engine.md)
+
 *Date: 2026-12-09 · Code: `LayoutKind::Banded(k)` in `crates/diagonal-core`, `bands` and `bands-real` modes in `crates/diagonal-bench`*
 
 ## Question
@@ -131,14 +133,13 @@ the kind of storage underneath.
 
 ## Next steps
 
-1. **Phase 0c: real storage lanes.** Lanes as files on disk with direct I/O
-   and many requests in flight, to confirm or reject the NVMe result.
-2. **Adaptive `k`.** A segment can be rewritten with a different `k` in the
-   background (like compaction in an LSM tree). The engine watches load and
-   latency targets and picks `k` per segment.
-3. **Narrow scans across the band.** Queries that read a few columns of a
-   row (`SELECT a, b WHERE id = ...`) could use the band to read just the
-   lanes holding those columns. Not measured yet.
+1. [Phase 0c](phase0c-results.md) followed up with a queue-depth
+   simulation. Tests with independent physical drives remain open.
+2. An adaptive band width could respond to measured load and latency.
+   The current [storage engine](phase1-engine.md#placement) uses a
+   persisted layout.
+3. Narrow projections could read just the lanes holding the requested
+   columns. This study did not measure that access pattern.
 
 ## Reproduce
 

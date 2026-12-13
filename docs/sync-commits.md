@@ -1,5 +1,7 @@
 # Where synchronized commits spend their time
 
+[Documentation](README.md) · [CPU pressure](cpu-pressure.md) · [Grouping decision](sync-groups.md)
+
 [Measurements](#commit-latency-and-throughput) · [Groups](#records-per-synchronization) · [Timing checks](#checking-each-commit) · [Reproduction](#reproduction)
 
 The [CPU pressure experiment](cpu-pressure.md#sync) found no consistent
@@ -105,11 +107,11 @@ time by whose sync call was active, independently of the stage breakdown.
 
 ## What to try next
 
-The [follow-up experiment](sync-groups.md) repeats the ordinary control
-twice per workload on a Docker volume, then evaluates a candidate that
-allows more concurrent records to share each synchronization. The
-decision uses runs with internal timers off. Separate profiling runs
-measure group sizes. Both studies retain the default durability.
+The [follow-up experiment](sync-groups.md) compared a 100 µs delay
+after contention with two unchanged control runs. Across 84 trials the
+candidate missed the throughput and tail-latency thresholds. The engine
+keeps its existing group policy with no additional wait. The
+[agent workload](agentbench.md#implementations) uses synchronized writes.
 
 ## Checking each commit
 

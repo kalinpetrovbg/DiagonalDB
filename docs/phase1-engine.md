@@ -1,8 +1,24 @@
 # The sparse matrix engine
 
+[Documentation](README.md) · [Matrix API](paired-matrix.md) · [Recovery](process-recovery.md)
+
 The [DiagonalDB](../README.md) storage engine manages sparse matrices in Rust.
 Open a directory once and share the resulting `Store` across threads.
 Running two writers in different processes against one directory is unsupported.
+
+## Where the application state lives
+
+The paired store is the storage layer for two higher-level Rust APIs.
+The [exchange book](exchanges.md) keeps a revision history per delivery.
+The [agent book](agent-contracts.md) records registrations, contracts,
+deadlines, permissions and retry receipts in a separate `agents-v1`
+store. Each accepted agent change commits the journal record and the
+affected matrix entries in the same transaction.
+
+Open each book through its API and give it a dedicated directory. A raw
+matrix does not interpret contract IDs, identities or deadlines. See
+[agent history](agent-history.md) for what replay reconstructs and
+which upgrades affect the journal.
 
 ## Names and cells
 

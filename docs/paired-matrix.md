@@ -1,6 +1,6 @@
 # Reconciling pairs with a shared axis
 
-[Run the pilot](first-steps.md) · [Storage and recovery](phase1-engine.md)
+[Documentation](README.md) · [Run the pilot](first-steps.md#run-the-pilot) · [Storage and recovery](phase1-engine.md)
 
 Consider a transfer between warehouses. For one reporting period, site A
 records 120 cases sent to B. Site B independently records 118 received
@@ -10,9 +10,29 @@ still need attention.
 
 DiagonalDB records the discrepancy without deciding which side is right.
 The application must use comparable units, names and reporting periods.
-DiagonalDB compares one current value per direction. Multiple deliveries
-between the same two sites need a shared convention, such as a total for a
-specific day in a dedicated matrix.
+The raw matrix compares one current value per direction. For several
+deliveries between the same two sites, use the [exchange book](exchanges.md)
+to retain each delivery ID. Two errors can cancel out in a daily total.
+
+## How agents use the diagonal
+
+The [agent book](agent-contracts.md) projects each actionable contract
+onto both participants. Its [transaction](../crates/diagonal-store/src/agents.rs)
+updates the journal, task links and peer counts together. An agent's
+task axis counts the open contracts. Its partner axis counts the
+distinct peers involved.
+
+| Finance and accounting | Finance's open contracts | Affected peers |
+|---|---:|---:|
+| Accounting reports a failed posting | 1 | 1 |
+| A second contract misses its deadline | 2 | 1 |
+| Accounting corrects the first outcome | 1 | 1 |
+| The late acknowledgement arrives | 0 | 0 |
+
+Only actionable tasks enter those projections. Pending tasks stay in
+the book until the scheduler records a missed deadline, the executor
+submits a report or the requester withdraws the task. A correction removes a resolved task from
+both lists while preserving its [history](agent-history.md).
 
 ## What changes in a transaction?
 
