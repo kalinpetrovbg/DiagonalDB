@@ -4,20 +4,73 @@
 
 # DiagonalDB
 
-**Store both sides. Query the differences.**
+**Beyond Rows. Beyond Columns.**
 
-DiagonalDB is a new kind of database with **two-sided reconciliation built in**.
-Your row records your side of each exchange. Your column shows the other
-side. The diagonal keeps a running count of unresolved pairs.
+**The AI Agents-First Database for Autonomous Coordination, State Reconciliation and Conflict Detection.**
 
-One query tells you **who disagrees, who hasn't replied, and what each side
-reported**. As soon as the values match, the pair clears for both sides.
+*Built for machines. Designed for autonomous collaboration.*
 
-In a [synthetic benchmark](#read-and-write-costs) with **8,192 partners**,
-the median time to retrieve both reported values for **all 82 mismatched
-pairs** was **32.70 µs**.
+DiagonalDB is a Rust database built around a paired matrix and a computed
+diagonal. Its mission is to make the unresolved state of autonomous
+collaboration directly queryable: **who owes whom a result, whose reports
+disagree, and what needs attention next.**
 
-[Run the demo](#try-it) · [Track deliveries](#when-the-totals-agree) · [Explore use cases](#when-it-fits) · [Replay real data](#electricity-interchange) · [Embed in Rust](#rust-api) · [Start with Docker](#local-server) · [Connect via MCP](#mcp-server) · [See benchmarks](#read-and-write-costs) · [Roadmap](ROADMAP.md)
+The engine already maintains two-sided reports, a transactional count of
+unresolved partners, a sparse discrepancy index, and revision history
+through the exchange book. An update that resolves a discrepancy clears
+it for both endpoints. In the proposed agent model, the same invariant
+will track explicit task contracts, acknowledgements and reported outcomes.
+
+The AI-specific contract model, agent-scoped subscriptions and A2A
+integration are **planned**, not shipped features. The existing MCP
+interface, Rust engine and local Python/Node.js clients provide the
+foundation. See the [AI Agents-First roadmap](ROADMAP.md#phase-3a-ai-agents-first-reconciliation-engine)
+for acceptance tests and the competitive validation gate.
+
+[Agent use case](#the-agent-to-agent-use-case) · [Run the demo](#try-it) · [Track deliveries](#when-the-totals-agree) · [Explore use cases](#when-it-fits) · [Replay real data](#electricity-interchange) · [Embed in Rust](#rust-api) · [Start with Docker](#local-server) · [Connect via MCP](#mcp-server) · [See benchmarks](#read-and-write-costs) · [Roadmap](ROADMAP.md)
+
+## The agent-to-agent use case
+
+Consider autonomous agents that each own part of an ERP workflow.
+A finance agent requests that an accounting agent post an invoice.
+A sales agent expects inventory to issue 100 units. Each side records
+its own statement rather than trusting another agent's memory.
+
+| Contract | Expected by requester | Reported by executor | Next action |
+|---|---|---|---|
+| Invoice 123 | Posted | Failed | Investigate failure |
+| Stock issue 456 | 100 units | 98 units | Reconcile quantity |
+| Delivery 789 | Acknowledged | Not reported | Wait or escalate after deadline |
+
+The proposed agent layer will expose these outstanding contracts directly,
+with separate counts for affected peers and unresolved contracts. Agents
+will be able to consume revisioned changes instead of polling every peer.
+Pending work is not automatically a failure; explicit deadlines and
+contract rules determine when a missing acknowledgement needs action.
+
+The following illustrates the **proposed API**, not the current Python driver:
+
+```python
+db.expect(
+    source="finance-agent", target="accounting-agent",
+    task_id="invoice-123", result="posted"
+)
+db.report(
+    source="accounting-agent", target="finance-agent",
+    task_id="invoice-123", result="failed"
+)
+conflicts = db.diagonal("finance-agent")
+```
+
+The goal is to centralize deterministic reconciliation in the database
+so that agents can focus on the exceptions. DiagonalDB will not infer
+truth from arbitrary natural language, replace a workflow orchestrator,
+or guarantee that agreeing agents are correct. A contract must define
+the expected outcome, matching rules and authorized reporters.
+
+The existing warehouse and electricity examples below demonstrate the
+underlying two-sided invariant with numeric reports. They are evidence
+for the foundation, not benchmarks of the proposed agent system.
 
 ## Try it
 
@@ -103,9 +156,10 @@ query reads both sides at one snapshot, even during corrections.
 
 ## When it fits
 
-If most partners agree, your team can spend its time on the few that need
-a decision. DiagonalDB keeps that list current as each side sends or
-corrects a report.
+When most interactions agree, a consumer can concentrate on the few that
+need a decision. The current engine keeps this list up to date as each
+side sends or corrects a report. Autonomous agent coordination is the
+strategic direction; the following numeric workflows are supported today.
 
 | Application | What you can do with DiagonalDB |
 |---|---|
@@ -220,6 +274,10 @@ and uses an unencrypted connection. Keep it on a trusted machine.
 
 ## MCP server
 
+The existing MCP server exposes the base matrix operations. It does not
+currently expose the proposed agent contract model, agent authorization,
+or remote change subscriptions. Those are roadmap deliverables.
+
 Start the Model Context Protocol server from the repository root.
 
 ```sh
@@ -248,6 +306,12 @@ docker run -i --rm -v diagonaldb-paired:/data diagonaldb-mcp
 ```
 
 ## Read and write costs
+
+The following measurements cover the current storage engine and numeric
+reconciliation workflows, not the proposed multi-agent workloads. The
+[AgentBench plan](ROADMAP.md#20g-agentbench) will compare equivalent
+agent reconciliation semantics against optimized alternatives before
+claiming a competitive advantage.
 
 Maintaining the counts and index saves work when listing a few differences
 repeatedly. It also costs extra writes and storage.

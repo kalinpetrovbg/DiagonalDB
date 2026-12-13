@@ -1,20 +1,25 @@
 # DiagonalDB roadmap
 
-**Which exchanges need attention, and what did each side report?**
-The [exchange book](docs/exchanges.md) answers this across repeated
-deliveries, late reports and corrections. The
-[operator comparison](docs/operator-workflow.md) checks those lists
-against PostgreSQL and ClickHouse for one public electricity sample.
+**The AI Agents-First Database for Autonomous Coordination, State Reconciliation and Conflict Detection.**
 
-**[Step 21](#phase-3-a-public-release) comes next.** Let an operator inspect
-both statements and correct a delivery from an interactive matrix.
+The strategic goal is to make outstanding agent-to-agent obligations,
+incompatible reports and missing acknowledgements a native database
+query rather than reconciliation logic duplicated across agents. The
+[exchange book](docs/exchanges.md) and [operator comparison](docs/operator-workflow.md)
+establish the existing numeric foundation, not an AI performance claim.
+
+**[Step 20A](#phase-3a-ai-agents-first-reconciliation-engine) comes next.**
+Validate a minimal agent contract model and its competitive advantage
+before expanding to distributed storage. The interactive web matrix is
+optional and deferred until after the agent validation gate.
 
 | Phase | Steps | Status | What we want to learn |
 |---|---|---|---|
 | [1. Performance and reliability](#phase-1-performance-and-reliability) | 1–11 | Initial measurements complete | How much traffic can one machine handle, and what survives a crash? |
 | [2. Two-sided reconciliation](#phase-2-two-sided-reconciliation) | 12–16 | Complete for the first workflow | When does a computed diagonal save work for a real application? |
-| [3. A public release](#phase-3-a-public-release) | 17–22 | 17–20 complete, 21 next | Can a team deploy and use DiagonalDB from its own application? |
-| [4. Distributed storage](#phase-4-distributed-storage) | 23–26 | Longer term | Can we preserve the same answers across nodes and failures? |
+| [3. Client foundations and public release](#phase-3-a-public-release) | 17–22 | 17–20 complete; 21 deferred, 22 gated | Can an agent application deploy and use DiagonalDB safely? |
+| [3A. AI Agents-First reconciliation](#phase-3a-ai-agents-first-reconciliation-engine) | 20A–20H | Planned; highest priority | Does native reconciliation outperform or simplify equivalent agent workflows? |
+| [4. Distributed storage](#phase-4-distributed-storage) | 23–26 | Gated on agent validation | Can we preserve the same answers across nodes and failures? |
 
 The sequence can change as we learn. When a step closes, link its evidence
 here and record the decision, including any reason to change course.
@@ -118,8 +123,8 @@ speed advantage was established.
 ## Phase 3. A public release
 
 The [local server](docs/server.md) joins the [embedded Rust API](README.md#rust-api)
-and [MCP server](README.md#mcp-server). The remaining steps cover operator
-tools and the release rehearsal.
+and [MCP server](README.md#mcp-server). The remaining release work follows the AI Agents-First validation gate.
+The web matrix is an optional diagnostic tool, not the primary interface.
 
 | Step | Deliverable | Acceptance check |
 |---|---|---|
@@ -127,10 +132,152 @@ tools and the release rehearsal.
 | 18 | Query language | **Complete.** The [query examples](docs/server.md#example-with-two-connections) cover writes, pair inspection, lists and history. The tests compare the persisted snapshot with the embedded API. |
 | 19 | Python and JavaScript drivers | **Complete for Python and Node.js.** [Both clients](docs/clients.md) run 31 shared steps covering the warehouse, nulls, missing values, reconnects and errors. |
 | 20 | One-command Docker setup | **Complete.** [Compose](docs/clients.md#one-command-server) starts the service. After container recreation each client reads a historical delivery written by the other with the original keys. |
-| 21 | Interactive web matrix | Select Paris on the diagonal, inspect both reports, correct a quantity and see both endpoint counts update. Verify the display against the API. |
-| 22 | Public v1.0 release | Publish versioned artifacts, compatibility and upgrade guidance, backup and restore instructions and known limits. Rehearse installation, the full demo and recovery from backup on a clean machine. |
+| 21 | Interactive web matrix (optional, deferred) | Select Paris on the diagonal, inspect both reports, correct a quantity and see both endpoint counts update. Verify the display against the API. |
+| 22 | Public v1.0 release (gated on 20G–20H) | Publish versioned artifacts, compatibility and upgrade guidance, backup and restore instructions and known limits. Document TLS or an authenticated secure transport, credential lifecycle, tenant isolation, bounded history and resource limits. Rehearse installation, the agent pilot and recovery from backup on a clean machine. |
+
+## Phase 3A. AI Agents-First reconciliation engine
+
+**Planned.** Start with a minimal deterministic contract model, reuse the
+paired invariant wherever possible, and let evidence decide whether a
+new storage representation is needed. The current exchange book is numeric,
+and its subscriptions are embedded Rust only. Do not silently change its
+public semantics or on-disk format.
+
+### 20A. Agent identity and registry (P0)
+
+Define stable, tenant-scoped agent identities independently of process
+instances, authenticated reporter identity, contract ownership and
+authorization. Start with a local, single-node prototype.
+
+**Acceptance:** two independently authenticated clients can register or
+resolve identities and read only their authorized contracts. Reject
+impersonation, cross-tenant access and unauthorized updates. Restart
+without losing identities or authorization state.
+
+### 20B. Agent-to-agent contracts (P0)
+
+Model a contract with a tenant, unique task/contract ID, requester,
+executor, expected typed outcome, reported outcome, deadline (optional),
+and versioned deterministic comparison rule. Define allowed transitions,
+idempotency keys and explicit pending, resolved, mismatched, overdue and
+withdrawn states. Distinguish missing, unknown, null and failed. Keep the
+base matrix's count of affected peers separate from the number of open
+contracts. A contract may be valid even when it has no report yet.
+
+**Acceptance:** a reference state machine agrees with the prototype for
+multiple contracts per pair, out-of-order and duplicate messages,
+late acknowledgements, explicit corrections and deadline transitions.
+Preserve existing delivery behavior and test compatibility.
+
+### 20C. Native conflict detection (P0)
+
+Atomically maintain the two statements, revision, per-agent unresolved
+contract index and counts of affected peers and open contracts. Return
+structured reasons and a stable contract ID in each discrepancy. Provide
+a consistent-snapshot query and an independent recomputation verifier.
+Deadline processing must use explicit, testable time semantics and must
+not classify pending work as a contradiction.
+
+**Acceptance:** compare every query and count against an independent
+reference model over randomized concurrent traces, including sparse and
+dense conflicts. No false positives or false negatives under the defined
+rules. Corrections update both endpoints atomically.
+
+### 20D. Real-time agent subscriptions (P0)
+
+Expose authorized, revisioned opened/changed/resolved/overdue notifications
+over a machine-oriented interface. Define at-least-once delivery, cursor
+scope, duplicate handling, bounded queues and replay or explicit
+resynchronization after retention gaps. Do not claim exactly-once
+external side effects.
+
+**Acceptance:** disconnect and restart a consumer and server during
+updates, then recover the same final state from a saved cursor or snapshot.
+Verify no silent gaps, no cross-tenant events and bounded resource use
+under slow consumers.
+
+### 20E. Agent state history and recovery (P1)
+
+Extend revision queries and persistence to contracts, authorization
+changes and deadline transitions. Define history retention, snapshots,
+compaction and upgrade compatibility; measure current state separately
+from retained revisions.
+
+**Acceptance:** verify all acknowledged Sync commits after process
+termination at relevant checkpoints, historical views across maintenance
+and restart, and documented retention boundaries. Test power-loss
+guarantees separately before claiming them.
+
+### 20F. A2A and MCP integration (P1)
+
+Expose machine-readable contract operations and error schemas through
+Python, Node.js and MCP, with a thin adapter for a pinned Agent2Agent
+(A2A) protocol version. Map task identifiers and status transitions
+without claiming that DiagonalDB replaces agent orchestration or that
+MCP and A2A are interchangeable. Provide secure authentication and
+transport guidance; do not expose the plaintext demo server publicly.
+
+**Acceptance:** two independent agent processes delegate, report,
+reconcile and recover after disconnect through the documented adapters.
+Verify schema compatibility, authorization and idempotent retries.
+
+### 20G. AgentBench (P0, decision gate)
+
+Publish the workload, acceptance rules, independent oracle and comparison
+implementations before timing. Use the same typed contracts, event
+semantics, durability, history retention, client costs, hardware and
+resource budgets. Compare against PostgreSQL with indexed/materialized
+conflict state maintained transactionally, and Redis with an equivalent
+indexed state and durable event stream. Include a straightforward
+baseline, but do not claim a win over polling alone.
+
+| Dimension | Planned workload |
+|---|---|
+| Agent population | 100, 1,000, 10,000 logical agents |
+| Interactions | 100,000; 1 million; 10 million |
+| Conflict density | 0.1%, 1%, 10%, 50% |
+| Faults | Duplicate, late and reordered submissions; 1%, 5%, 10% disconnected agents; process restart |
+| Metrics | Write-to-visible and write-to-notification p50/p95/p99, conflict-query p99, throughput, CPU, peak RSS, disk, recovery time and application-specific reconciliation logic |
+
+Use deterministic simulated agents for reproducibility; separately
+measure real agent runs in 20H. Include varied graph topology, multiple
+contracts per pair, hot peers and repeated seeded trials. Count messages,
+reconciliation code, LLM calls/tokens and cost only where actually
+measured. Compare optimized event-driven alternatives, not only polling.
+
+**Pre-registered target:** exact agreement with the oracle on every
+check and zero lost acknowledged commits in tested process-crash
+scenarios. Seek at least 2x lower conflict-query p99 or CPU per equivalent
+workload against optimized alternatives at matched throughput and
+guarantees, without unacceptable write/notification regressions.
+Measure a target of at least 50% less application-specific reconciliation
+logic with a documented counting method. Publish raw results,
+limitations and negative findings. Freeze detailed thresholds and
+workloads before measurement; do not advertise these targets as results.
+
+If no meaningful, reproducible advantage emerges, narrow the use case
+or revise the design before proceeding to distributed storage.
+
+### 20H. Real-world multi-agent pilot (P0, decision gate)
+
+Build a small ERP-style workflow with finance, accounting, sales,
+inventory and procurement agents, using sandboxed records and reversible
+actions. An invoice posting fails, a stock issue disagrees and another
+contract misses its deadline. Agents consume only relevant outstanding
+work, reconcile explicit outcomes and record revisions. Require human
+approval for irreversible or financial actions.
+
+**Acceptance:** run the same seeded workflow with DiagonalDB and the best
+equivalent baseline. Verify every expected exception, correct resolution,
+recovery, end-to-end latency and operational complexity. Record actual
+LLM usage separately from database costs. Document what the database
+does not determine (including semantic truth and correctness of a
+reported external action). Proceed to v1.0 and distribution only after
+reviewing 20G and 20H evidence.
 
 ## Phase 4. Distributed storage
+
+Start after the 20G–20H decision gate confirms a compelling use case.
 
 Keep the [paired invariant](docs/paired-matrix.md#invariant) across nodes.
 Every supported snapshot must show consistent reports, index entries and
