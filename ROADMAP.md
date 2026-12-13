@@ -8,8 +8,8 @@ query rather than reconciliation logic duplicated across agents. The
 [exchange book](docs/exchanges.md) and [operator comparison](docs/operator-workflow.md)
 establish the existing numeric foundation, not an AI performance claim.
 
-**[Step 20D](#20d-real-time-agent-subscriptions-p0) comes next.**
-Add bounded, resumable notifications to the [agent contract model](docs/agent-contracts.md).
+**[Step 20E](#20e-agent-state-history-and-recovery-p1) comes next.**
+Verify agent history, authorization changes, retention and recovery.
 Keep the interactive matrix deferred. Public release and distributed
 storage still depend on the 20G and 20H decision gate.
 
@@ -18,7 +18,7 @@ storage still depend on the 20G and 20H decision gate.
 | [1. Performance and reliability](#phase-1-performance-and-reliability) | 1–11 | Initial measurements complete | How much traffic can one machine handle, and what survives a crash? |
 | [2. Two-sided reconciliation](#phase-2-two-sided-reconciliation) | 12–16 | Complete for the first workflow | When does a computed diagonal save work for a real application? |
 | [3. Client foundations and public release](#phase-3-a-public-release) | 17–22 | 17–20 complete; 21 deferred, 22 gated | Can an agent application deploy and use DiagonalDB safely? |
-| [3A. AI Agents-First reconciliation](#phase-3a-ai-agents-first-reconciliation-engine) | 20A–20H | 20A–20C complete locally, 20D next | Does native reconciliation outperform or simplify equivalent agent workflows? |
+| [3A. AI Agents-First reconciliation](#phase-3a-ai-agents-first-reconciliation-engine) | 20A–20H | 20A–20D complete locally, 20E next | Does native reconciliation outperform or simplify equivalent agent workflows? |
 | [4. Distributed storage](#phase-4-distributed-storage) | 23–26 | Gated on agent validation | Can we preserve the same answers across nodes and failures? |
 
 The sequence can change as we learn. When a step closes, link its evidence
@@ -194,6 +194,11 @@ dense conflicts. No false positives or false negatives under the defined
 rules. Corrections update both endpoints atomically.
 
 ### 20D. Real-time agent subscriptions (P0)
+
+**Complete for the local server.** [WATCH](docs/agent-contracts.md#follow-one-agents-changes)
+resumes from a scoped cursor. TCP tests cover duplicate delivery, server
+and client restart, and authorization. The 64-event window test checks
+the exact resynchronization boundary before and after maintenance.
 
 Expose authorized, revisioned opened/changed/resolved/overdue notifications
 over a machine-oriented interface. Define at-least-once delivery, cursor
