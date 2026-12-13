@@ -1,5 +1,7 @@
 # Track deliveries, corrections and subscriptions
 
+[Documentation](README.md) · [Warehouse service](server.md) · [Agent contracts](agent-contracts.md)
+
 London and Paris both report **200 cases** for the day. Their totals
 agree. Which deliveries still need attention?
 
@@ -16,6 +18,18 @@ runs the corrections, a restart and a reconnect in a temporary directory.
 ```sh
 cargo run --locked -p diagonal-store --example deliveries
 ```
+
+## Deliveries and agent contracts
+
+Use a delivery record when sender and receiver own independent quantities.
+A single missing side makes that delivery actionable. A Rust subscription
+can replay the history of the list. The [warehouse clients](clients.md)
+read it using the local delivery protocol.
+
+For a request that may legitimately wait for an answer, use the
+[agent book](agent-contracts.md). The requester sets a typed expectation
+and can supply a deadline. Its own list stays clear while a task is
+pending. Each agent can resume a bounded feed over the agent protocol.
 
 ## Write reports and read a revision
 

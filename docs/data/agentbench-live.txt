@@ -1,0 +1,19 @@
+Git 93bc260865cd8b7f21464c885832e5f055662a3a
+
+Case(agents=100, tasks=400, basis_points=5000, offline_pct=10, topology='hub', seed=41) {'requests': 4474, 'batches': 292, 'wakeups': 255}
+diagonal verified both phases and every wakeup
+postgres verified both phases and every wakeup
+redis verified both phases and every wakeup
+scan verified both phases and every wakeup
+
+Case(agents=100, tasks=400, basis_points=5000, offline_pct=10, topology='ring', seed=41) {'requests': 4630, 'batches': 461, 'wakeups': 248}
+diagonal verified both phases and every wakeup
+postgres verified both phases and every wakeup
+redis verified both phases and every wakeup
+scan verified both phases and every wakeup
+
+Case(agents=100, tasks=400, basis_points=5000, offline_pct=10, topology='uniform', seed=41) {'requests': 4688, 'batches': 485, 'wakeups': 266}
+diagonal verified both phases and every wakeup
+postgres verified both phases and every wakeup
+redis verified both phases and every wakeup
+scan verified both phases and every wakeup

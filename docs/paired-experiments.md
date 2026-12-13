@@ -1,5 +1,7 @@
 # Paired read selection and lane placement
 
+[Documentation](README.md) · [Pair semantics](paired-matrix.md) · [Agent workload](agentbench.md)
+
 **Keep the index as the default.** Even on rows with at least 85% of
 partners in disagreement, the best read method changed with row width
 and edit history. A second experiment holds reconciliation fixed and

@@ -1,6 +1,10 @@
 # Phase 0g • Power-law adjacency matrix
 
+[Documentation](README.md) · [Earlier layout studies](README.md#earlier-layout-studies) · [Current engine](phase1-engine.md)
+
 This independent simulator experiment uses skewed row and column accesses.
+For the effect of a busy agent on contract delivery and recovery, use
+the [AgentBench hub fixture](agentbench.md#live-delivery).
 These results describe the original five layouts in the simulator. The current
 command also reports any additional controls.
 

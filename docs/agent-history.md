@@ -1,5 +1,19 @@
 # Agent history and process recovery
 
+[Documentation](README.md) · [Agent protocol](agent-contracts.md) · [Delivery checks](agentbench.md#live-delivery)
+
+Use a snapshot to inspect a decision at a past revision. Use the
+[change feed](agent-contracts.md#follow-one-agents-changes) to bring
+a local view up to date. The two mechanisms have different retention
+rules.
+
+| Need | Operation | Recovery boundary |
+|---|---|---|
+| Reconstruct a past discrepancy | `DIAGONAL AT revision` | Retained journal and historical permissions |
+| Catch up after reconnecting | `WATCH tenant/agent/revision wait_ms` | Last 64 events per recipient |
+| Recover after `ERR RESYNC` | `DIAGONAL`, then `WATCH` | Replace the local view and resume at the new snapshot revision |
+| Retry a write with an uncertain result | Repeat the original `APPLY` and key | Original receipt retained for the same actor and command |
+
 ## Read a historical snapshot
 
 The agent journal retains every revision from registration onward. In
@@ -112,3 +126,13 @@ that earlier releases cannot interpret. Preserve a stopped copy of the
 book and matching private key file before upgrading. Use that copy with
 the old binary if a rollback is necessary. A rollback to a copy omits
 later edits. The numeric delivery store is unchanged.
+
+## Recovery across implementations
+
+The [AgentBench live checks](agentbench.md#live-delivery) include a
+second process recovery test. Each of four implementations starts with
+the same task schedule. After the engine stops, the harness compares
+the ordered journal before replaying any submissions, then checks the
+saved receipts and current contracts. This also covers tasks removed
+from the live list by a correction or withdrawal. The dedicated tests
+above cover authorization changes and storage maintenance.

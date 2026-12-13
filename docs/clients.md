@@ -1,5 +1,18 @@
 # Run the warehouse with Docker, Python and Node.js
 
+[Documentation](README.md) · [Delivery protocol](server.md) · [Agent clients](agent-adapters.md)
+
+This guide uses site credentials and delivery IDs. To delegate typed
+tasks, use the [agent clients](agent-adapters.md) and the separate
+[agent server](agent-contracts.md#register-a-principal).
+
+| Client | Warehouse service | Agent service |
+|---|---|---|
+| Python | `diagonaldb.Client` | `diagonal_agents.AgentClient` |
+| Node.js | `diagonaldb.mjs` | `agents.mjs` |
+| Example endpoint | `127.0.0.1:7654` | `127.0.0.1:7655` |
+| Example command | `python drivers/demo.py` | `python -B drivers/check_agents.py` after building the server |
+
 ## One-command server
 
 Run from the repository root with Docker Compose v2 or later.

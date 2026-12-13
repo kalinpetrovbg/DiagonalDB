@@ -1,9 +1,13 @@
 # Placement under independent lanes
 
+[Documentation](README.md) · [Layout studies](README.md#earlier-layout-studies) · [Measured lane placement](paired-experiments.md#lane-placement)
+
 The [simulator](../crates/diagonal-bench/src/placement.rs) estimates the
 highest arrival rate that keeps read p99 below a target. It calibrates
 costs from the [local engine](phase1-engine.md). For wall-clock measurements
 of paired matrices use the [reconciliation benchmark](paired-matrix.md).
+For the application-level effect of hub traffic on agent subscriptions,
+see the separate [live delivery checks](agentbench.md#live-delivery).
 
 ```sh
 cargo run --release --locked -p diagonal-bench -- placement

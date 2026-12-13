@@ -1,6 +1,11 @@
 # Phase 0c: does the diagonal still win on real NVMe?
 
+[Documentation](README.md) · [Earlier layout studies](README.md#earlier-layout-studies) · [Current engine](phase1-engine.md)
+
 *Date: 2026-12-09 · Code: `DeviceModel` / `simulate_device` in `crates/diagonal-bench/src/sim.rs`, `qd` mode*
+
+This study varies queue depth in a device model. The [local experiments](paired-experiments.md#lane-placement)
+use a different workload and report timings for the paired engine.
 
 ## Question
 

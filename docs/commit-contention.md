@@ -1,5 +1,7 @@
 # Where concurrent paired commits spend time
 
+[Documentation](README.md) · [CPU pressure](cpu-pressure.md) · [Synchronized writes](sync-commits.md)
+
 A change to one report can affect four physical lanes. The first
 [placement experiment](paired-experiments.md#lane-placement) found that
 four writers often completed fewer commits per second than two, even

@@ -1,11 +1,47 @@
-# First steps with a paired matrix
+# First steps with DiagonalDB
 
-The first application is a daily count of cases transferred between sites.
-One side records dispatch and the other records receipt. The pilot measures
-whether the two independently reported numbers agree. Inspection and
-correction stay with the sites.
+[Documentation](README.md) · [Run two processes](agent-adapters.md#run-the-two-process-check) · [Engineering checks](#reproduce-the-engineering-checks)
 
-[Concept and measurements](paired-matrix.md) · [EIA-930 replay](phase2-reconciliation.md) · [Next experiments](#next-experiments)
+Choose the smallest example that answers your question. Run commands
+from the repository root with stable Rust and Cargo. The embedded
+examples use temporary directories and need no credentials.
+
+| Goal | Start with | Extra requirements |
+|---|---|---|
+| Find failed and overdue tasks | [Two agent contracts](#run-two-agent-contracts) | None |
+| Reconnect after a stock issue | [Two processes](agent-adapters.md#run-the-two-process-check) | Python 3.10+ and Node.js 20+ |
+| Compare one report per direction | [Warehouse pilot](#run-the-pilot) | None |
+| Keep several deliveries per partner | [Exchange book](exchanges.md) | None |
+| Run a local warehouse service | [Compose and drivers](clients.md) | Docker Compose and Python 3.10+ |
+
+## Run two agent contracts
+
+```sh
+cargo run --locked -p diagonal-store --example agents
+```
+
+Finance expects an invoice to be posted and a second task to be
+acknowledged. Both start pending. Accounting reports a failure on one
+and misses the other deadline. The example prints the two different
+reasons, reopens the book and checks that the original state survived.
+
+| Moment | Open contracts | Affected peers |
+|---|---:|---:|
+| After delegation | 0 | 0 |
+| After a failed report | 1 | 1 |
+| After the second deadline | 2 | 1 |
+| After correction and late acknowledgement | 0 | 0 |
+
+An exact retry returns the original receipt even after the correction.
+Try the [two-process check](agent-adapters.md#run-the-two-process-check)
+to see the same rules across a disconnect. For manual sessions use
+the [agent protocol](agent-contracts.md#register-a-principal). For
+earlier versions of a task, read [history and recovery](agent-history.md).
+
+The separate warehouse example below compares daily totals between
+sites. Each site owns one direction of a pair. A single missing report
+on this raw matrix immediately appears in the list of differences.
+Agent contracts wait for a committed deadline or incompatible outcome.
 
 ## Run the pilot
 
@@ -123,8 +159,26 @@ configuration and date.
 
 ## Next experiments
 
-The [project roadmap](../ROADMAP.md) tracks all four phases and their
-acceptance criteria. This guide covers the first eleven experiments.
+The current [AgentBench comparison](agentbench.md) covers the delivery of
+contract changes, recovery after a process stop and custom code counts.
+The [next tests](../ROADMAP.md#20g-agentbench-p0-decision-gate) measure
+latency, throughput and resource use under equivalent conditions. Use
+Python 3.14 for the following offline checks. The counter also needs
+Git history for the pinned implementation.
+
+```sh
+python -B -m unittest discover -s crates/diagonal-bench/agentbench
+python -B crates/diagonal-bench/agentbench/count_logic.py
+python -B docs/check_agentbench.py --check
+```
+
+Run the [live delivery checks](agentbench.md#live-delivery) with Docker
+to verify subscriptions and restart recovery for all four implementations.
+
+## Earlier storage experiments
+
+The following eleven studies cover the [storage and reliability phase](../ROADMAP.md#phase-1-performance-and-reliability).
+Their timings describe the raw matrix and numeric comparisons.
 
 ### 1. Validate the workload on real reports
 
@@ -214,10 +268,10 @@ reopen time. Every published size passes a full check after reopening.
 
 ## What the pilots cover
 
-The warehouse pilot uses synthetic data. The interchange pilot uses one
-published hour with a separate simulated edit history. Neither pilot can
-authenticate a reporter, decide which quantity is correct, retain a business
-audit trail or infer a transfer when neither site reported it.
-One process should own a directory.
+The two numeric replays use a synthetic warehouse fixture and one
+published hour of electricity data with separate simulated edits. Both
+read local files. For authenticated reporters use the [delivery server](server.md)
+or [agent server](agent-contracts.md). Each service keeps its own history.
+Only one process should own a data directory.
 Existing DGM1 data requires its original reader. Use a fresh directory for
 a persistent DGM2 matrix.

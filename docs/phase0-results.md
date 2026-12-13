@@ -1,5 +1,7 @@
 # Phase 0: does a diagonal layout beat rows and columns?
 
+[Documentation](README.md) · [Earlier layout studies](README.md#earlier-layout-studies) · [Current engine](phase1-engine.md)
+
 *Date: 2026-12-09 · Code: `crates/diagonal-core`, `crates/diagonal-bench`*
 
 ## Hypothesis
@@ -176,7 +178,8 @@ balance under any skew) are real. The flaw is a single, measurable cost:
 
 ## Next step: the banded diagonal
 
-Make the fan-out a parameter `k` (the number of lanes a row spans):
+[Phase 0b](phase0b-results.md) tested a configurable fan-out. The original
+proposal uses `k` for the number of lanes a row spans.
 
 ```
 lane(r, c) = (r + (c mod k) * (lanes / k)) % lanes      -- one option to evaluate

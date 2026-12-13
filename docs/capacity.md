@@ -1,5 +1,12 @@
 # How many live reports fit on one machine?
 
+[Documentation](README.md) · [Storage engine](phase1-engine.md) · [Agent history size](agent-history.md#what-is-retained)
+
+This study counts occupied report cells in a paired matrix. A single
+agent task can also create two participant projections, event records
+and retry receipts. Use the [agent retention measurements](agent-history.md#what-is-retained)
+when planning a contract workload.
+
 **40 million live reports passed a complete check after reopening.**
 The largest store in this series reopened in 3.13 seconds and used
 2,683 MiB of resident memory at the highest recorded reading. This

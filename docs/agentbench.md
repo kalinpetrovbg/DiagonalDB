@@ -1,10 +1,16 @@
 # AgentBench v1
 
+[Documentation](README.md) · [Agent contracts](agent-contracts.md) · [Roadmap](../ROADMAP.md#20g-agentbench-p0-decision-gate)
+
 [Step 20G](../ROADMAP.md#20g-agentbench-p0-decision-gate) asks how much
 work a database can remove from agents that must agree on shared tasks.
-This is the protocol for a local, single-tenant comparison. The first
-deliverable checks correctness. The performance and code reduction targets
-below remain open.
+The local comparison covers a single tenant and four implementations.
+All four matched the [live traces](#live-delivery). DiagonalDB required
+fewer [application-specific lines](#source-count-results) than either
+indexed alternative. Both reductions fell short of the target. Timing
+and resource measurements remain open.
+
+[Reproduce the checks](#reproduce-the-untimed-checks) · [See the workload](#workload-and-answers) · [Review the decision rule](#decision-rule)
 
 ## Reproduce the untimed checks
 
@@ -143,9 +149,11 @@ The benchmark permits no unauthenticated external connections. No
 polling, simulated delays or oracle-triggered delivery enter this check.
 These runs establish delivery semantics only.
 
-All four implementations matched these local checks for seed 41. Counts
-are per implementation, with 100 agents and 400 tasks in each fresh
-database, 50% final conflicts and 10% disconnected subscribers.
+All four implementations matched these local checks for seed 41. The
+[run log](data/agentbench-live.txt) records the verified results at
+[revision 93bc260](https://github.com/kalinpetrovbg/DiagonalDB/commit/93bc260865cd8b7f21464c885832e5f055662a3a).
+Counts are per implementation, with 100 agents and 400 tasks in each
+fresh database, 50% final conflicts and 10% disconnected subscribers.
 
 | Graph | Replies | Wakeups | Live batches | Revisions before kill | Final revisions | New snapshots after a gap |
 |---|---:|---:|---:|---:|---:|---:|
@@ -165,9 +173,14 @@ Run it from a checkout containing that commit.
 
 ```sh
 python -B crates/diagonal-bench/agentbench/count_logic.py
+python -B docs/check_agentbench.py --check
 ```
 
-Its JSON output includes the inclusive line ranges and raw counts per file.
+The first command prints the inclusive line ranges and raw counts per
+file as JSON. The second regenerates the reference traces and checks
+the saved run log, source counts and published summaries. It runs
+offline and does not start the database containers.
+
 Each nonblank line counts once, including braces, attributes and declarations.
 Skip whole-line comments using the syntax of that file. The selected
 ranges have no multiline comments. Keep the original formatting.
@@ -187,6 +200,30 @@ and receipt lookup logic count. The comparison measures custom logic for
 this one workflow. Language formatting, server-side code reuse and the
 choice of an embedded API affect the totals. Recount a real integration
 separately before extrapolating to development effort.
+
+## Source count results
+
+The [raw totals and ranges](data/agentbench-code.json) use the
+[boundaries above](#source-count-boundaries). Each implementation
+includes the same 51 lines of subscriber and recovery code.
+
+| Implementation | Shared client | Custom server logic | Total | Fewer lines with DiagonalDB |
+|---|---:|---:|---:|---:|
+| DiagonalDB | 51 | 93 | 144 | Reference |
+| Indexed PostgreSQL | 51 | 175 | 226 | 36.3% |
+| Redis | 51 | 151 | 202 | 28.7% |
+
+For each alternative divide the difference by its own total. For
+PostgreSQL this gives `(226 - 144) / 226`. The two reductions miss
+the **50% target**. The scan control shares the PostgreSQL function
+and does not enter the decision.
+
+The custom SQL and Lua maintain receipts, both recipient feeds,
+conflict rows and peer counts. DiagonalDB supplies these operations
+through the agent book. Its adapter still handles typed rows and
+the multiplexed subscription. These counts apply to the pinned
+implementation. They do not measure development time, code quality
+or the size of the underlying databases.
 
 ## Frozen comparison plan
 

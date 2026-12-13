@@ -1,5 +1,7 @@
 # Phase 0d: failover, 3 copies against parity in every row
 
+[Documentation](README.md) · [Earlier layout studies](README.md#earlier-layout-studies) · [Current engine](phase1-engine.md)
+
 *Date: 2026-12-09 · Code: `crates/diagonal-bench/src/fault.rs`, `phase0d.rs`, `failover` mode*
 
 ## Question
@@ -107,10 +109,6 @@ trade-off as before, not a new one.
 
 ## Next step
 
-The scan collapse has a known fix: **parity in the column direction as
-well**. A parity segment per group of column segments across lanes rebuilds
-a lost segment from `k` contiguous segments instead of whole rows. Row
-parity then serves point reads and column parity serves scans, which is the
-two-direction idea of RAID-DP and EVENODD codes. It costs more storage, so
-the measurement to make next is: row + column parity against 3 copies, at
-equal storage and at equal protection.
+[Phase 0e](phase0e-results.md) tested adding column parity. The study
+compares recovery from contiguous column segments with reconstruction
+from whole rows and examines the cost at equal storage and at equal protection.

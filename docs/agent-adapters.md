@@ -1,5 +1,7 @@
 # Connect agents from Python, Node.js, MCP and A2A
 
+[Documentation](README.md) · [Contract rules](agent-contracts.md#transition-rules) · [Credentials and permissions](agent-history.md#change-credentials-and-permissions)
+
 The [agent server](agent-contracts.md#register-a-principal) owns the
 contract, comparison and retry receipts. Each client authenticates as
 one principal. The database records a statement about an external action.
@@ -31,6 +33,9 @@ separate Node.js process importing A2A task results.
    using the same agent name sees neither task.
 
 These processes run deterministic examples. No model or ERP is called.
+The service authenticates each participant. The [AgentBench tests](agentbench.md#live-delivery)
+exercise the same state transitions with a separate trusted subscriber
+to compare delivery across databases.
 
 ## Client API
 
@@ -39,6 +44,27 @@ Use one demo token per process. Register both agents before creating the
 contract. All values in a request are strings. Revisions and typed integers
 retain their decimal precision through JSON. The shared [protocol file](../drivers/agent-protocol.json)
 defines operations, field order, lexical patterns, row fields and errors.
+
+Use a fresh agent book and the example keys for `demo`. Set
+`ACCOUNTING_KEY` in the accounting shell and `FINANCE_KEY` in the
+finance shell. Use the corresponding tokens from the generated key
+file. Give each process only its own credential.
+
+First register accounting so it can accept the assignment.
+
+```js
+import { AgentClient } from './drivers/javascript/agents.mjs';
+
+const client = await new AgentClient('demo', 'accounting', process.env.ACCOUNTING_KEY).connect();
+try {
+  await client.request('register');
+} finally {
+  client.close();
+}
+```
+
+Next register finance and request the posting. The pending request does
+not appear in the initial `diagonal` response.
 
 ```python
 # Run with drivers/python on the module search path.
@@ -52,8 +78,10 @@ with AgentClient("demo", "finance", os.environ["FINANCE_KEY"]) as finance:
     print(finance.request("diagonal"))
 ```
 
+Finally reconnect accounting and report the failure. Run both Node.js
+snippets as separate ES modules from the repository root.
+
 ```js
-// Run as a Node.js ES module from the repository root.
 import { AgentClient } from './drivers/javascript/agents.mjs';
 
 const accounting = await new AgentClient('demo', 'accounting', process.env.ACCOUNTING_KEY).connect();
@@ -68,10 +96,11 @@ try {
 }
 ```
 
-The examples show the calls for each participant. Run registration first,
-then the expectation, then the report. The integration test handles the
-order automatically. The response has `revision`, `peers` and `rows`. Catch
-`ServerError` and inspect `code` for a server rejection. Validate names
+Run the finance snippet again. The same key returns the original
+receipt, and the new list includes the failure. The second accounting
+registration is also idempotent. Responses have `revision`, `peers`
+and `rows`. Catch `ServerError` and inspect `code` for a server
+rejection. Validate names
 before use. The server checks signed and unsigned numeric ranges.
 
 | Operation | Arguments | Scope |

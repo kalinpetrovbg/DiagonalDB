@@ -1,5 +1,7 @@
 # Agent contracts on one machine
 
+[Documentation](README.md) · [Agent clients](agent-adapters.md) · [History and recovery](agent-history.md)
+
 A finance agent expects the accounting agent to post an invoice. Accounting
 reports a failure. Separately, a second task misses its acknowledgement
 deadline. The diagonal now lists **two open contracts with one peer**.
@@ -13,11 +15,29 @@ The [example](../crates/diagonal-store/examples/agents.rs) runs offline with
 a temporary directory. It records statements only. No invoice is posted
 and no financial system or language model is called.
 
+## What the diagonal returns
+
+| Contract state | In `DIAGONAL` | Read with `CONTRACT id` |
+|---|---|---|
+| `PENDING` | No | The expectation, deadline and missing report. |
+| `MISMATCHED` | Yes | Both statements and a typed reason. |
+| `OVERDUE` | Yes | The missed deadline and missing report. |
+| `RESOLVED` | No | The matching outcome. |
+| `WITHDRAWN` | No | The retained statements and final withdrawal. |
+
+Use the returned row count to size the task list and the peer count to
+decide how many agents to contact. A late report can replace an overdue
+row with a mismatch. A matching report clears it. For automated clients
+see the [two-process example](agent-adapters.md#run-the-two-process-check).
+
 ## Register a principal
 
 Use a separate local server for agents. From a repository checkout run
 the following commands. Generate the example keys once and retain them
-for restarts.
+for restarts. The key generator creates finance, accounting and
+inventory in tenant `demo`. The client examples use port 7655, so
+include the explicit listen address below. The delivery service uses
+7654 by default.
 
 ```sh
 python crates/diagonal-server/new_keys.py --agents target/agents/keys
@@ -234,6 +254,10 @@ nulls, different types, late reports, withdrawal and duplicate receipts.
 
 The [TCP tests](../crates/diagonal-server/tests/network.rs) exercise
 two tenants using identical agent names and invoice IDs, denied reads
-and writes, process termination and credential rotation. These are local
-correctness checks. Performance and real agent behavior still require
-[AgentBench](../ROADMAP.md#20g-agentbench-p0-decision-gate) and the pilot.
+and writes, process termination and credential rotation.
+
+The separate [AgentBench delivery checks](agentbench.md#live-delivery)
+use a trusted benchmark subscriber to compare the same changes with
+PostgreSQL and Redis. Use the authenticated `WATCH` command above in an
+application. For the remaining performance tests and the ERP pilot,
+see the [roadmap](../ROADMAP.md#20g-agentbench-p0-decision-gate).

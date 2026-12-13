@@ -1,5 +1,12 @@
 # From a new report to an operator's list
 
+[Documentation](README.md) · [EIA-930 replay](phase2-reconciliation.md) · [Agent workload](agentbench.md)
+
+This comparison measures numeric delivery reports and complete operator
+lists. The [agent comparison](agentbench.md) also checks typed contracts,
+deadlines, receipt reuse and event delivery. Its latency measurements
+require a separate workload.
+
 ## Decision rule
 
 Set before timing the three systems. A local operator needs to see every
