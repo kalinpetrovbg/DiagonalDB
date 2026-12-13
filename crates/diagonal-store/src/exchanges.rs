@@ -39,6 +39,7 @@ impl Exchange {
             exchange: self.clone(),
             sent: true,
             quantity,
+            explicit_null: false,
         }
     }
 
@@ -47,6 +48,22 @@ impl Exchange {
             exchange: self.clone(),
             sent: false,
             quantity,
+            explicit_null: false,
+        }
+    }
+
+    /// Record a statement with an unknown quantity, distinct from a withdrawal.
+    pub fn sent_null(&self) -> Report {
+        Report {
+            explicit_null: true,
+            ..self.sent(None)
+        }
+    }
+
+    pub fn received_null(&self) -> Report {
+        Report {
+            explicit_null: true,
+            ..self.received(None)
         }
     }
 
@@ -112,18 +129,34 @@ pub struct Report {
     exchange: Exchange,
     sent: bool,
     quantity: Option<i64>,
+    explicit_null: bool,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Delivery {
     pub exchange: Exchange,
+    /// Numeric projections. Use sent_value and received_value to distinguish null from missing.
     pub sent: Option<i64>,
     pub received: Option<i64>,
+    sent_null: bool,
+    received_null: bool,
 }
 
 impl Delivery {
+    pub fn sent_value(&self) -> Option<Value> {
+        self.sent
+            .map(Value::Int)
+            .or(self.sent_null.then_some(Value::Null))
+    }
+
+    pub fn received_value(&self) -> Option<Value> {
+        self.received
+            .map(Value::Int)
+            .or(self.received_null.then_some(Value::Null))
+    }
+
     pub fn unresolved(&self) -> bool {
-        self.sent != self.received
+        self.sent_value() != self.received_value()
     }
 }
 
@@ -165,15 +198,26 @@ pub struct ExchangeBook {
     feed: changes::Feed,
 }
 
-fn quantity(value: Option<Value>) -> Result<Option<i64>> {
+// The v1 journal already uses Null for an absent side. Keep that encoding
+// readable and reserve a distinct tag for a present but unknown quantity.
+fn journal(value: Option<Value>) -> Value {
     match value {
-        Some(Value::Int(n)) => Ok(Some(n)),
-        Some(Value::Null) => Ok(None),
+        None => Value::Null,
+        Some(Value::Null) => Value::Str("null".into()),
+        Some(n) => n,
+    }
+}
+
+fn quantity(value: Option<Value>) -> Result<(Option<i64>, bool)> {
+    match value {
+        Some(Value::Int(n)) => Ok((Some(n), false)),
+        Some(Value::Null) => Ok((None, false)),
+        Some(Value::Str(tag)) if tag == "null" => Ok((None, true)),
         _ => Err(corrupt("invalid historical quantity")),
     }
 }
 
-fn cell(tx: &mut Tx, row: &str, col: &str, quantity: Option<i64>) {
+fn cell(tx: &mut Tx, row: &str, col: &str, quantity: Option<Value>) {
     match quantity {
         Some(n) => tx.set(row, col, n),
         None => tx.remove(row, col),
@@ -222,10 +266,14 @@ impl ExchangeBook {
                             return Err(corrupt("conflicting delivery identity"));
                         }
                     }
+                    let (sent, sent_null) = quantity(values.forward)?;
+                    let (received, received_null) = quantity(values.reverse)?;
                     let delivery = Delivery {
                         exchange,
-                        sent: quantity(values.forward)?,
-                        received: quantity(values.reverse)?,
+                        sent,
+                        received,
+                        sent_null,
+                        received_null,
                     };
                     if pending.insert(key, delivery).is_some() {
                         return Err(corrupt("duplicate delivery"));
@@ -268,6 +316,8 @@ impl ExchangeBook {
                         exchange: x.clone(),
                         sent: None,
                         received: None,
+                        sent_null: false,
+                        received_null: false,
                     })
             });
             if d.exchange != x {
@@ -275,14 +325,16 @@ impl ExchangeBook {
             }
             if report.sent {
                 d.sent = report.quantity;
+                d.sent_null = report.explicit_null;
             } else {
                 d.received = report.quantity;
+                d.received_null = report.explicit_null;
             }
         }
         pending.retain(
             |key, d| match self.versions.get(key).and_then(|v| v.last()) {
                 Some(old) => old.delivery != *d,
-                None => d.sent.is_some() || d.received.is_some(),
+                None => d.sent_value().is_some() || d.received_value().is_some(),
             },
         );
         if pending.is_empty() {
@@ -299,17 +351,18 @@ impl ExchangeBook {
             // Both sites see the same unresolved delivery on their native
             // diagonal. Each site's own quantity is in its row.
             for (name, own, other) in [
-                (&d.exchange.sender, d.sent, d.received),
-                (&d.exchange.receiver, d.received, d.sent),
+                (&d.exchange.sender, d.sent_value(), d.received_value()),
+                (&d.exchange.receiver, d.received_value(), d.sent_value()),
             ] {
                 let site = format!("s{name}");
                 cell(&mut tx, &site, &node, own);
                 cell(&mut tx, &node, &site, other);
             }
-            // Historical cells never change. Explicit null represents the
-            // missing half, including the withdrawal of both reports.
-            tx.set(&row, &node, d.sent.map_or(Value::Null, Value::Int))
-                .set(&node, &row, d.received.map_or(Value::Null, Value::Int));
+            tx.set(&row, &node, journal(d.sent_value())).set(
+                &node,
+                &row,
+                journal(d.received_value()),
+            );
         }
         let recorded_us = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -332,14 +385,14 @@ impl ExchangeBook {
             };
             let d = &v.delivery;
             let (a, b) = if exchange.sender == site {
-                (d.sent, d.received)
+                (d.sent_value(), d.received_value())
             } else {
-                (d.received, d.sent)
+                (d.received_value(), d.sent_value())
             };
             if d.exchange != exchange
                 || exchange.partner(site).is_none()
-                || diff.values.forward != a.map(Value::Int)
-                || diff.values.reverse != b.map(Value::Int)
+                || diff.values.forward != a
+                || diff.values.reverse != b
             {
                 return Err(corrupt("diagonal disagrees with delivery history"));
             }
