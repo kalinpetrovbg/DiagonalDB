@@ -13,6 +13,7 @@
 //! cargo run --release -p diagonal-bench -- graph    # power-law graph as an entity x entity matrix
 //! cargo run --release -p diagonal-bench -- engine   # the real storage engine on scalar data
 //! cargo run --release -p diagonal-bench -- paired   # pair reconciliation under different placements
+//! cargo run --release -p diagonal-bench -- paired-placement # mixed reads and writes with reconciliation
 //! cargo run --release -p diagonal-bench -- interchange # replay public hourly electricity reports
 //! cargo run --release -p diagonal-bench -- pilot    # replay warehouse statements and check the index
 //! cargo run --release -p diagonal-bench -- density  # paired read costs at different mismatch rates (CSV)
@@ -23,7 +24,7 @@
 //! cargo run --release -p diagonal-bench -- --quick # smaller runs
 //! ```
 //!
-//! The density experiments print CSV.
+//! The density and paired-placement experiments print CSV.
 
 mod density_policy;
 mod engine;
@@ -32,6 +33,7 @@ mod graph;
 mod hot;
 mod interchange;
 mod paired;
+mod paired_placement;
 mod phase0d;
 mod pilot;
 mod placement;
@@ -535,6 +537,10 @@ fn main() {
     }
     let has = |s: &str| args.iter().any(|a| a == s);
     let scale = if has("--quick") { 10 } else { 1 };
+    if has("paired-placement") {
+        paired_placement::run(has("--quick"));
+        return;
+    }
     if has("density") {
         if has("--policy") {
             density_policy::run(has("--quick"));
