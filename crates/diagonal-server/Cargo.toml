@@ -1,0 +1,10 @@
+[package]
+name = "diagonal-server"
+description = "Site-scoped TCP service for two-sided delivery reconciliation."
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+authors.workspace = true
+
+[dependencies]
+diagonal-store = { path = "../diagonal-store" }
