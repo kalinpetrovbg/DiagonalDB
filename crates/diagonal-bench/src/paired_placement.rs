@@ -314,9 +314,9 @@ mod tests {
     #[test]
     fn profiling_and_reads_preserve_the_single_writer_log() {
         let trace = Pattern::Strided.trace(2, 1, 32);
-        let replay = |mode: Mode| {
+        let replay = |mode: Mode, durability| {
             let dir = BenchDir::new();
-            let matrix = Matrix::load(&dir, Placement::Diagonal, 8);
+            let matrix = Matrix::load_with(&dir, Placement::Diagonal, 8, durability);
             let samples = matrix.worker(&trace[0], mode);
             assert_eq!(samples.commits.len(), 64);
             assert_eq!(samples.reads.len(), if mode.reads() { 8 } else { 0 });
@@ -331,15 +331,17 @@ mod tests {
             assert!(records.values().any(|bytes| !bytes.is_empty()));
             records
         };
-        let reference = replay(Mode::Original);
+        let reference = replay(Mode::Original, Durability::Write);
         for mode in [
             Mode::Writes,
             Mode::Mixed,
             Mode::TimedWrites,
             Mode::TimedMixed,
         ] {
-            assert_eq!(replay(mode), reference);
+            assert_eq!(replay(mode, Durability::Write), reference);
         }
+        assert_eq!(replay(Mode::Mixed, Durability::Sync), reference);
+        assert_eq!(replay(Mode::SyncProfile, Durability::Sync), reference);
     }
 
     #[test]

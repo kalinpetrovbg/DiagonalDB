@@ -69,8 +69,11 @@ fn profile(records: &mut [Commit], writers: usize) -> Profile {
             // A later leader may have synchronized more by the time a
             // follower wakes. Check both the first covering call and the
             // actual synchronized position observed under the log mutex.
-            assert!(r.start <= call.started && call.finished <= r.stop);
-            assert!(r.log.synced >= r.log.end);
+            assert!(
+                r.start <= call.started && call.finished <= r.stop,
+                "covering synchronization outside commit interval"
+            );
+            assert!(r.log.synced >= r.log.end, "record was not synchronized");
             let i = calls
                 .binary_search_by_key(&r.log.synced, |c| c.target)
                 .unwrap();
@@ -187,5 +190,70 @@ pub(crate) fn run(quick: bool) {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use diagonal_store::SyncCall;
+
+    // Two groups. The follower from the first group wakes after the second
+    // sync. The next leader spends part of its commit waiting for the first.
+    fn example() -> [Commit; 3] {
+        let origin = Instant::now();
+        let at = |t| origin + Duration::from_micros(t);
+        let call = |target, start, stop| {
+            Some(SyncCall {
+                target,
+                started: at(start),
+                finished: at(stop),
+            })
+        };
+        let record = |start, stop, end, synced, wait, call| Commit {
+            start: at(start),
+            stop: at(stop),
+            log: SyncTimings {
+                end,
+                synced,
+                call,
+                group_wait: Duration::from_micros(wait),
+                ..SyncTimings::default()
+            },
+        };
+        [
+            record(6, 21, 30, 30, 3, call(30, 12, 20)),
+            record(0, 12, 10, 20, 0, call(20, 2, 10)),
+            record(1, 23, 20, 30, 20, None),
+        ]
+    }
+
+    #[test]
+    fn account_for_shared_calls_and_partial_overlap_in_log_order() {
+        let p = profile(&mut example(), 3);
+        assert_eq!(p.sizes, [1, 1, 0, 0]);
+        assert_eq!(p.calls, 2);
+        assert_eq!(p.all.elapsed.as_micros(), 49);
+        assert_eq!(p.all.sync.as_micros(), 16);
+        assert_eq!(p.all.wait.as_micros(), 23);
+        assert_eq!(p.all.overlap.as_micros(), 36);
+        assert_eq!(p.tail.elapsed.as_micros(), 22);
+        assert_eq!(p.tail.overlap.as_micros(), 16);
+    }
+
+    #[test]
+    #[should_panic(expected = "record was not synchronized")]
+    fn reject_a_short_synchronized_prefix() {
+        let mut records = example();
+        records[2].log.synced = 10;
+        profile(&mut records, 3);
+    }
+
+    #[test]
+    #[should_panic(expected = "covering synchronization outside commit interval")]
+    fn reject_a_follower_that_returned_early() {
+        let mut records = example();
+        records[2].stop = records[1].stop - Duration::from_micros(3);
+        profile(&mut records, 3);
     }
 }
