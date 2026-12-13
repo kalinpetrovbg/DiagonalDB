@@ -61,8 +61,17 @@ pub fn execute(book: &mut AgentBook, who: &Identity, line: &str) -> Result<Strin
             row(&mut body, c)?;
             (c.revision, 1, 1)
         }
-        ["DIAGONAL"] => {
-            let snapshot = book.diagonal(who)?;
+        ["CONTRACT", id, "AT", revision] => {
+            let c = book.contract_at(who, id, revision.parse().map_err(|_| "REVISION")?)?;
+            row(&mut body, &c)?;
+            (c.revision, 1, 1)
+        }
+        ["DIAGONAL", tail @ ..] => {
+            let snapshot = match tail {
+                [] => book.diagonal(who)?,
+                ["AT", revision] => book.at(who, revision.parse().map_err(|_| "REVISION")?)?,
+                _ => return Err("SYNTAX"),
+            };
             for c in &snapshot.contracts {
                 row(&mut body, c)?;
             }

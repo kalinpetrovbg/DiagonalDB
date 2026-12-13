@@ -173,17 +173,23 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .open(data.join("server.lock"))?;
     lock.try_lock()
         .map_err(|_| "could not lock server directory")?;
+    let listener = TcpListener::bind(addr)?;
+    let backend = if agent_mode {
+        let mut book = AgentBook::open(data)?;
+        book.reconcile_access(keys.keys().filter_map(|p| match p {
+            Principal::Agent(who) => Some(who),
+            Principal::Site(_) => None,
+        }))?;
+        Backend::Agents(Box::new(book))
+    } else {
+        Backend::Deliveries(Box::new(ExchangeBook::open(data)?))
+    };
     let server = Arc::new(Server {
         keys,
-        book: Mutex::new(if agent_mode {
-            Backend::Agents(Box::new(AgentBook::open(data)?))
-        } else {
-            Backend::Deliveries(Box::new(ExchangeBook::open(data)?))
-        }),
+        book: Mutex::new(backend),
         changed: Condvar::new(),
         _lock: lock,
     });
-    let listener = TcpListener::bind(addr)?;
     println!("LISTEN {}", listener.local_addr()?);
     io::stdout().flush()?;
     for socket in listener.incoming() {
