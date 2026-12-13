@@ -63,6 +63,7 @@ use crate::executor::Executors;
 use crate::lane::{merge_tiles, ColumnView, Lane, Ts};
 use crate::snapshot::{Clock, Readers, Snapshot};
 use crate::tile::Tile;
+use crate::timing::{Probe, Stage};
 use crate::value::{decode_cell, encode_cell, Value};
 use crate::wal::{Durability, Wal};
 
@@ -814,6 +815,16 @@ impl Store {
     /// returns, every later read sees the transaction. Seals when the
     /// memtables or the log reach their limits.
     pub fn commit(&self, tx: Tx) -> Result<()> {
+        self.commit_inner(tx, &mut ())
+    }
+
+    #[cfg(feature = "bench-internals")]
+    #[doc(hidden)]
+    pub fn benchmark_commit(&self, tx: Tx, timings: &mut crate::CommitTimings) -> Result<()> {
+        self.commit_inner(tx, timings)
+    }
+
+    fn commit_inner(&self, tx: Tx, probe: &mut impl Probe) -> Result<()> {
         self.check()?;
 
         // Reject the whole transaction before interning any names.
@@ -834,26 +845,28 @@ impl Store {
                 let cat = read(&self.catalog);
                 let planned = plan(Cat::Shared(&cat), &tx.ops);
                 match planned {
-                    Some(b) => self.apply(b)?,
+                    Some(b) => self.apply(b, probe)?,
                     None => {
                         drop(cat);
                         let mut cat = write(&self.catalog);
                         let b = plan(Cat::Exclusive(&mut cat), &tx.ops)
                             .expect("an exclusive catalog plans every operation");
-                        self.apply(b)?
+                        self.apply(b, probe)?
                     }
                 }
             };
             match applied {
                 Some((ts, end)) => {
-                    self.wal.commit(end).inspect_err(|_| self.poison())?;
+                    probe
+                        .measure(Stage::Flush, || self.wal.commit(end))
+                        .inspect_err(|_| self.poison())?;
                     Some(ts)
                 }
                 None => None,
             }
         };
         if let Some(ts) = ts {
-            self.clock.wait(ts);
+            probe.measure(Stage::Wait, || self.clock.wait(ts));
         }
         self.seal_if_full()
     }
@@ -862,7 +875,7 @@ impl Store {
     /// deletions of cells that do not exist, logs the batch and adds its
     /// versions. Returns the commit timestamp and the end of the log
     /// record, or `None` if nothing was left.
-    fn apply(&self, mut b: Batch) -> Result<Option<(Ts, u64)>> {
+    fn apply(&self, mut b: Batch, probe: &mut impl Probe) -> Result<Option<(Ts, u64)>> {
         // Acquire every possible destination once, in a global order. A
         // mirrored pair and both of its index entries share their lanes.
         // Lock before pruning deletes so new names always have their
@@ -876,8 +889,9 @@ impl Store {
         }
         ids.sort_unstable();
         ids.dedup();
-        let mut guards: Vec<RwLockWriteGuard<'_, Lane>> =
-            ids.iter().map(|&i| write(&self.lanes[i])).collect();
+        let mut guards: Vec<RwLockWriteGuard<'_, Lane>> = probe.measure(Stage::Lanes, || {
+            ids.iter().map(|&i| write(&self.lanes[i])).collect()
+        });
         let slot = |lane: usize| ids.binary_search(&lane).expect("the lane is locked");
         b.cells
             .retain(|&(r, c), v| v.is_some() || guards[slot(self.lane_of(r, c))].exists(r, c));
@@ -893,9 +907,8 @@ impl Store {
         // The record's number is the commit timestamp: taken under the
         // lanes, so writes to one cell get timestamps in the order they
         // are logged, and without a counter of its own.
-        let (end, ts) = self
-            .wal
-            .append(&b.encode())
+        let (end, ts) = probe
+            .measure(Stage::Append, || self.wal.append(&b.encode()))
             .inspect_err(|_| self.poison())?;
         // Taken under the lanes, so it is fresh and the memtable keeps few
         // versions; an older one would only keep more.
@@ -909,7 +922,7 @@ impl Store {
         // Ended before the lanes are let go: the next writer of these lanes
         // then finds this commit ended, and does not wait for it while the
         // lock's release wakes it.
-        self.clock.end(ts);
+        probe.measure(Stage::Publish, || self.clock.end(ts));
         Ok(Some((ts, end)))
     }
 
