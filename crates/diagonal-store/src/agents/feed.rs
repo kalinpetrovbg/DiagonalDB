@@ -58,6 +58,9 @@ impl super::Tenant {
             _ => return,
         };
         for agent in [&contract.requester, &contract.executor] {
+            if self.disabled.contains(agent) {
+                continue;
+            }
             self.windows
                 .entry(agent.clone())
                 .or_default()
@@ -75,7 +78,7 @@ impl AgentBook {
     /// Save the returned revision only after applying every event.
     pub fn changes_since(&self, who: &Identity, after: u64) -> Result<Changes> {
         let state = self.authorized(who)?;
-        if after > state.revision {
+        if after > state.revision || state.resumed.get(who.agent()).is_some_and(|r| after < *r) {
             return Err("RESYNC");
         }
         let mut batch = Changes {

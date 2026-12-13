@@ -189,6 +189,7 @@ impl Contract {
 
 pub(super) enum Event {
     Register(String),
+    Access(String, bool),
     Edit {
         contract: Contract,
         retry: Option<(String, String, String)>,
@@ -199,6 +200,8 @@ pub(super) enum Event {
 pub(super) struct Tenant {
     pub revision: u64,
     pub(super) windows: BTreeMap<String, super::feed::Window>,
+    pub disabled: BTreeSet<String>,
+    pub resumed: BTreeMap<String, u64>,
     pub registry: BTreeMap<String, u64>,
     pub keys: BTreeMap<(String, String), (String, u64)>,
     pub deadlines: BTreeSet<(u64, String)>,
@@ -223,7 +226,10 @@ impl Tenant {
                 expected,
                 deadline,
             } => {
-                if actor == executor || !self.registry.contains_key(&executor) {
+                if actor == executor
+                    || !self.registry.contains_key(&executor)
+                    || self.disabled.contains(&executor)
+                {
                     return Err("EXECUTOR");
                 }
                 if self.contracts.contains_key(&id) {
@@ -292,7 +298,16 @@ impl Tenant {
             ["REGISTER", agent] if !self.registry.contains_key(*agent) => {
                 Ok(Event::Register(checked(agent)?.to_owned()))
             }
-            ["EDIT", agent, key, rest @ ..] if self.registry.contains_key(*agent) => {
+            ["ACCESS", agent, flag @ ("ON" | "OFF")] if self.registry.contains_key(*agent) => {
+                let enable = *flag == "ON";
+                if enable != self.disabled.contains(*agent) {
+                    return Err("ACCESS");
+                }
+                Ok(Event::Access(agent.to_string(), enable))
+            }
+            ["EDIT", agent, key, rest @ ..]
+                if self.registry.contains_key(*agent) && !self.disabled.contains(*agent) =>
+            {
                 let key = checked(key)?.to_owned();
                 if self.keys.contains_key(&(agent.to_string(), key.clone())) {
                     return Err("KEY_REUSE");
@@ -328,6 +343,15 @@ impl Tenant {
     pub fn install(&mut self, event: Event) {
         self.revision += 1;
         match event {
+            Event::Access(agent, enable) => {
+                self.windows.remove(&agent);
+                if enable {
+                    self.disabled.remove(&agent);
+                    self.resumed.insert(agent, self.revision);
+                } else {
+                    self.disabled.insert(agent);
+                }
+            }
             Event::Register(agent) => {
                 self.registry.insert(agent, self.revision);
             }

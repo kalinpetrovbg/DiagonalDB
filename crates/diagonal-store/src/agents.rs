@@ -6,6 +6,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 mod feed;
+mod history;
+pub use history::HistoryStats;
 mod model;
 pub use feed::{Changes, Kind, Notification, REPLAY_LIMIT};
 pub use model::{Action, Contract, Outcome, Reason, Status};
@@ -105,17 +107,26 @@ impl AgentBook {
     }
 
     pub fn register(&mut self, who: &Identity) -> Result<u64> {
-        if let Ok(state) = self.authorized(who) {
-            return Ok(state.registry[&who.agent]);
+        if self
+            .tenants
+            .get(who.tenant())
+            .is_some_and(|s| s.registry.contains_key(who.agent()))
+        {
+            return self.resolve(who, who.agent());
         }
         self.commit(&who.tenant, &format!("REGISTER {}", who.agent))
     }
 
     fn authorized(&self, who: &Identity) -> Result<&Tenant> {
-        self.tenants
+        let state = self
+            .tenants
             .get(&who.tenant)
             .filter(|s| s.registry.contains_key(&who.agent))
-            .ok_or("UNREGISTERED")
+            .ok_or("UNREGISTERED")?;
+        if state.disabled.contains(&who.agent) {
+            return Err("ACCESS");
+        }
+        Ok(state)
     }
 
     pub fn resolve(&self, who: &Identity, name: &str) -> Result<u64> {
