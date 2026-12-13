@@ -337,3 +337,55 @@ fn watch_resumes_after_both_clients_and_server_disconnect() {
         "OK 9 1 0\nOVERDUE 9 task finance accounting NULL MISSING 0 exact-v1 OVERDUE DEADLINE",
     );
 }
+
+#[test]
+fn historical_reads_require_present_and_past_access() {
+    let mut db = Fixture::with_mode("history", true);
+    let path = db.dir.join("keys");
+    let keys = fs::read_to_string(&path).unwrap();
+    let mut a = db.login("west finance", "a");
+    let mut b = db.login("west accounting", "b");
+    a.expect("REGISTER", "OK 1 1 0\nwest finance");
+    b.expect("REGISTER", "OK 2 1 0\nwest accounting");
+    a.expect(
+        "APPLY open EXPECT inv accounting NULL - exact-v1",
+        "OK 3 0 0",
+    );
+    b.expect("APPLY attempt REPORT inv FAILED", "OK 4 0 0");
+    db.stop();
+    let disabled = keys
+        .lines()
+        .filter(|l| !l.starts_with("west accounting "))
+        .collect::<Vec<_>>()
+        .join("\n");
+    fs::write(&path, disabled).unwrap();
+    db.start();
+    db.socket().expect(
+        &format!("AUTH west accounting {}", "b".repeat(64)),
+        "ERR AUTH",
+    );
+    let mut a = db.login("west finance", "a");
+    a.expect(
+        "APPLY other EXPECT later accounting NULL - exact-v1",
+        "ERR EXECUTOR",
+    );
+    a.expect("APPLY stop WITHDRAW inv", "OK 6 0 0");
+    db.stop();
+    fs::write(path, keys).unwrap();
+    db.start();
+    let mut b = db.login("west accounting", "b");
+    b.expect("WATCH west/accounting/4 0", "ERR RESYNC");
+    b.expect("DIAGONAL AT 1", "ERR ACCESS");
+    b.expect(
+        "DIAGONAL AT 4",
+        "OK 4 1 1\n4 inv finance accounting NULL FAILED - exact-v1 MISMATCHED FAILED",
+    );
+    b.expect("CONTRACT inv AT 5", "ERR ACCESS");
+    b.expect("DIAGONAL AT 6", "ERR ACCESS");
+    b.expect("DIAGONAL AT 8", "ERR REVISION");
+    b.expect(
+        "CONTRACT inv AT 7",
+        "OK 6 1 1\n6 inv finance accounting NULL FAILED - exact-v1 WITHDRAWN -",
+    );
+    b.expect("DIAGONAL", "OK 7 0 0");
+}
