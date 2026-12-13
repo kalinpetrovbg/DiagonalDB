@@ -10,8 +10,8 @@ establish the existing numeric foundation, not an AI performance claim.
 
 **[Step 20G](#20g-agentbench-p0-decision-gate) is in progress.**
 The [AgentBench protocol](docs/agentbench.md), oracle and comparison
-implementations are available. Verify live event delivery with a common
-client before timing the first tier.
+implementations are available. The [live delivery checks](docs/agentbench.md#live-delivery)
+exercise all four implementations. Calibrate the first tier next.
 Keep the interactive matrix deferred. Public release and distributed
 storage still depend on the 20G and 20H decision gate.
 
@@ -252,8 +252,9 @@ Verify schema compatibility, authorization and idempotent retries.
 
 **Status.** The [untimed preflight](docs/agentbench.md#reproduce-the-untimed-checks)
 matched 4,474 replies per engine, including a process restart after
-514 acknowledged revisions. Live notification, matched rates, resource
-measurements, code counts and the full comparison remain open.
+514 acknowledged revisions. The live client also verified 255 wakeups
+and 292 recipient batches in the same hub fixture. Matched rates,
+resource measurements, code counts and the full comparison remain open.
 
 Publish the workload, acceptance rules, independent oracle and comparison
 implementations before timing. Use the same typed contracts, event

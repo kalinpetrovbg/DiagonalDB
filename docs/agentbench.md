@@ -12,7 +12,7 @@ Use a clean checkout, Python 3.14 and Docker with Linux containers. Run
 from the repository root. The first command needs only Python.
 
 ```sh
-python -B crates/diagonal-bench/agentbench/test_workload.py
+python -B -m unittest discover -s crates/diagonal-bench/agentbench
 python -B crates/diagonal-bench/agentbench/preflight.py
 ```
 
@@ -100,13 +100,93 @@ input, power loss or running out of disk.
 | [Redis 7.4](../crates/diagonal-bench/agentbench/redis.lua) | One script updates hashes, sorted sets, the full command stream and two bounded recipient streams. Use AOF with `appendfsync always`, no automatic rewrite and no periodic RDB snapshots. Abort on any script or storage error. |
 | PostgreSQL scan | The same function and durability, with membership indexes and conflict selection at query time. It keeps the durable feeds. Report this control separately. |
 
-The correctness driver uses local pipes, psql and redis-cli. It directly
-checks replay batches at the expected points. Its wall time is unsuitable
-for comparisons. Before scoring, publish and check the common client with
-a separate live subscription for every implementation. Wakeups carry the
-revision and both recipients. The receiver fetches the durable batch and
-resumes from its own cursor. No busy polling or oracle-triggered delivery
-may enter a scored result.
+The first correctness driver uses local pipes, psql and redis-cli. It
+directly checks replay batches at the expected points. Its wall time is
+unsuitable for comparisons. The live client below checks the additional
+step from commit to delivery.
+
+## Live delivery
+
+Run the same trace with actual subscriptions. Use one fresh engine and
+one client container at a time. The client shares the engine's isolated
+loopback network, has one CPU and 1 GiB of memory, and uses Python's
+standard library. Run each command separately.
+
+```sh
+python -B crates/diagonal-bench/agentbench/live.py
+python -B crates/diagonal-bench/agentbench/live.py --topology ring
+python -B crates/diagonal-bench/agentbench/live.py --topology uniform
+```
+
+The [launcher](../crates/diagonal-bench/agentbench/live.py) runs a
+[common client](../crates/diagonal-bench/agentbench/subscriber.py) with
+three [persistent connections](../crates/diagonal-bench/agentbench/wire.py).
+One issues writes and reads. A second receives the committed revision,
+requester and executor through the DiagonalDB benchmark adapter,
+PostgreSQL LISTEN/NOTIFY or Redis Pub/Sub. A listener thread uses the
+third connection to read the durable change batch for each connected
+recipient from its own saved cursor. The thread has no access to the
+list of expected deliveries. The verifier compares the exact batches,
+including the cursor used to request each one.
+
+At the end of each phase a marker on the subscription connection orders
+all pending notices before the final check. The complete wakeup stream
+must match a digest computed from the reference, even if a notice has
+no connected recipients. The launcher retains the client's actual
+cursors across engine death, then starts a fresh client. All consumers
+try to resume at those positions. Older gaps require a new snapshot.
+
+This multiplexes one trusted tenant through one subscriber. The extra
+loopback protocol and its journal access are for isolated test data only.
+The regular authenticated agent service still exposes per-agent WATCH.
+The benchmark permits no unauthenticated external connections. No
+polling, simulated delays or oracle-triggered delivery enter this check.
+These runs establish delivery semantics only.
+
+All four implementations matched these local checks for seed 41. Counts
+are per implementation, with 100 agents and 400 tasks in each fresh
+database, 50% final conflicts and 10% disconnected subscribers.
+
+| Graph | Replies | Wakeups | Live batches | Revisions before kill | Final revisions | New snapshots after a gap |
+|---|---:|---:|---:|---:|---:|---:|
+| Hub | 4,474 | 255 | 292 | 514 | 936 | 1 |
+| Ring | 4,630 | 248 | 461 | 517 | 932 | 0 |
+| Uniform | 4,688 | 266 | 485 | 520 | 941 | 0 |
+
+Each wakeup can reach zero, one or two active recipients. All 12
+process restarts preserved every acknowledged journal entry checked.
+The host and storage remained powered throughout.
+
+## Source count boundaries
+
+The [counter](../crates/diagonal-bench/agentbench/count_logic.py) reads
+the Git blobs from [the first live implementation](https://github.com/kalinpetrovbg/DiagonalDB/commit/dd135f8ce51a79436dda317a11e0d29abb1364dc).
+Run it from a checkout containing that commit.
+
+```sh
+python -B crates/diagonal-bench/agentbench/count_logic.py
+```
+
+Its JSON output includes the inclusive line ranges and raw counts per file.
+Each nonblank line counts once, including braces, attributes and declarations.
+Skip whole-line comments using the syntax of that file. The selected
+ranges have no multiline comments. Keep the original formatting.
+
+| Scope | Included |
+|---|---|
+| Shared | Subscriber state, event dispatch, cursor advancement, offline filtering, resumption, snapshot replacement and listener startup. Add this subtotal once to every engine. |
+| DiagonalDB | Rust contract rendering and dispatch, feed restrictions and publication, including the benchmark-only field and feed hook inside the store. |
+| Indexed PostgreSQL | Custom schema, indexes, transition function, receipts, publication logic for both endpoints and notifications. Exclude the scan-only index and query branches. |
+| Redis | Script parsing, transition logic, indexes, event and history maintenance, lookups, notifications and result encoding. |
+
+Exclude ordinary engine internals, connection and wire handling, process
+management, audit-only LOG commands, barriers, assertion and measurement
+code, and the synthetic input schedule. All three applications receive
+the same scheduled commands, including retries. Their maintained handlers
+and receipt lookup logic count. The comparison measures custom logic for
+this one workflow. Language formatting, server-side code reuse and the
+choice of an embedded API affect the totals. Recount a real integration
+separately before extrapolating to development effort.
 
 ## Frozen comparison plan
 
