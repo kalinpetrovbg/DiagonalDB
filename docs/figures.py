@@ -171,6 +171,48 @@ def density(snapshot=False):
     return fig.output()
 
 
+def pressure():
+    groups = defaultdict(list)
+    for row in read(DOCS / "data/cpu-pressure.csv"):
+        key = row["durability"], int(row["cpus"]), row["version"]
+        count = int(row["commits"])
+        groups[key].append((count * 1e6 / int(row["elapsed_us"]), int(row["cpu_us"]) / count))
+
+    fig = Figure(753, "Four writers on one, two or four logical CPUs",
+                 "Before and current throughput and CPU time per commit. Each pair of bars "
+                 "compares the two versions on the same CPUs. Write and Sync use separate scales.")
+    fig.text(30, 78, "Median of 12 runs per configuration   /   One indexed read per eight commits", 18, MUTED)
+    for mode, top, rate_max, cpu_max in [("write", 122, 400000, 40), ("sync", 445, 1000, 120)]:
+        fig.text(30, top, mode.capitalize(), 22, bold=True)
+        fig.text(210, top, "Commits per second", 19, bold=True)
+        fig.text(620, top, "CPU time per commit (µs)", 19, bold=True)
+        fig.text(30, top + 29, "CPUs", 16, MUTED)
+        fig.text(104, top + 29, "Version", 16, MUTED)
+        for x, maximum in [(210, rate_max), (620, cpu_max)]:
+            fig.text(x, top + 29, "0", 16, MUTED)
+            fig.text(x + 265, top + 29, f"{maximum:,}", 16, MUTED, anchor="end")
+        for i, cpus in enumerate((1, 2, 4)):
+            y = top + 44 + i * 81
+            fig.text(52, y + 34, str(cpus), 21, bold=True, anchor="middle")
+            for j, (version, color) in enumerate([("before", BLUE), ("current", TEAL)]):
+                samples = groups[mode, cpus, version]
+                if len(samples) != 12:
+                    raise ValueError(f"Expected 12 trials for {mode}, {cpus}, {version}")
+                rate, cpu = map(median, zip(*samples))
+                v = y + 32*j
+                fig.text(104, v + 17, version.capitalize(), 17, color, True)
+                for x, value, limit, label in [(210, rate, rate_max, f"{rate:,.0f}"),
+                                                (620, cpu, cpu_max, f"{cpu:.2f}")]:
+                    if not 0 < value <= limit:
+                        raise ValueError(f"Update the {mode} axis limit for {value}")
+                    fig.rect(x, v, 265, 20, "#EDF2F6")
+                    fig.rect(x, v, 265*value/limit, 20, color)
+                    fig.text(x + 381, v + 17, label, 18, bold=True, anchor="end")
+            if i < 2:
+                fig.rect(30, y + 66, 980, 1, GRID)
+    return fig.output()
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true", help="fail if any committed figure is stale")
@@ -178,6 +220,7 @@ if __name__ == "__main__":
     for name, render in [
         ("warehouse", matrix), ("paired-costs", costs), ("density", density),
         ("snapshot-density", lambda: density(snapshot=True)),
+        ("cpu-pressure", pressure),
     ]:
         path = DOCS / "img" / f"{name}.svg"
         content = render()

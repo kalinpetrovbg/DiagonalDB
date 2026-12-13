@@ -8,6 +8,8 @@ use crate::engine::BenchDir;
 use crate::hot::together;
 use crate::workload::{percentile, Rng};
 
+pub(crate) mod pressure;
+
 const HUBS: usize = 64;
 const PEERS: usize = 128;
 const FIXED: usize = 6;
@@ -91,10 +93,19 @@ struct Matrix {
 
 impl Matrix {
     fn load(dir: &BenchDir, placement: Placement, lanes: usize) -> Self {
+        Self::load_with(dir, placement, lanes, Durability::Write)
+    }
+
+    fn load_with(
+        dir: &BenchDir,
+        placement: Placement,
+        lanes: usize,
+        durability: Durability,
+    ) -> Self {
         let opts = Options {
             lanes,
             placement,
-            durability: Durability::Write,
+            durability,
             ..Options::default()
         };
         let db = Store::open_paired(&dir.0, opts).unwrap();

@@ -105,9 +105,10 @@ cargo run --release --locked -p diagonal-bench -- interchange
 python docs/figures.py --check
 python docs/check_experiments.py --check
 python docs/check_contention.py --check
+python docs/check_pressure.py --check
 ```
 
-The final three commands use Python 3.10+ and the standard library. The quick
+The final four commands use Python 3.10+ and the standard library. The quick
 runs check correctness on small inputs. Use the [full protocol](paired-matrix.md#reproduce-the-measurements)
 for timing. The committed [baseline](data/paired.csv), [density](data/density.csv)
 and [single-snapshot](data/snapshot-density.csv) files are historical
@@ -169,11 +170,19 @@ stage timings, timer overhead and individual results.
 
 ### 7. Check the cost of retries under CPU pressure
 
-Replay the same edits with fewer available CPUs than writers. Measure
-CPU time per committed edit alongside throughput and p99 for both reads
-and writes. Include the default `Sync` mode as a separate group. Keep
-its synchronization guarantee and report slow-storage results separately
-from cached writes. Use fresh seeds and alternate version order.
+The [CPU pressure study](cpu-pressure.md) replayed matching edits with
+four writers on one, two and four logical CPUs. On two CPUs the current
+version improved `Write` throughput in 11 of 12 comparisons and used less
+CPU per commit in nine. The default `Sync` mode showed no consistent gain.
+
+### 8. Explain slow synchronized commits
+
+Measure how many records share each log synchronization and count calls
+to `sync_data`. Separate time spent waiting for a group from time writing
+and synchronizing the log. Compare typical and p99 commit times under
+one and four writers. Check the overhead of measurement and verify that
+every successful `Sync` commit still waits for its own record to reach
+the synchronized log.
 
 ## What the pilots cover
 

@@ -42,8 +42,9 @@ All modes prepare the checksum before taking the log mutex and reserve
 space for the record. Only the waiting policy for `Write` changed.
 `Sync` remains the default. The lock order, snapshot rules, durability
 requirements and file format stay the same. Short retries can consume
-extra CPU. The benchmark measures latency and throughput, with no energy
-or CPU-efficiency measurement.
+extra CPU. The [follow-up study](cpu-pressure.md) measures CPU time per
+commit and tail latency on one, two and four logical CPUs. Neither study
+measures energy use.
 
 ## Workload
 
