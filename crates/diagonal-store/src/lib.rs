@@ -16,6 +16,7 @@
 mod catalog;
 mod codec;
 mod error;
+pub mod exchanges;
 mod executor;
 mod lane;
 #[cfg(test)]

@@ -95,6 +95,7 @@ to find transfers missing from both systems.
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
+cargo run --locked -p diagonal-store --example deliveries
 cargo run --release --locked -p diagonal-bench -- paired --quick
 cargo run --release --locked -p diagonal-bench -- density --quick
 cargo run --release --locked -p diagonal-bench -- density --snapshot --quick
