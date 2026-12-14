@@ -161,8 +161,9 @@ configuration and date.
 
 The current [AgentBench comparison](agentbench.md) covers the delivery of
 contract changes, recovery after a process stop and custom code counts.
-The [next tests](../ROADMAP.md#20g-agentbench-p0-decision-gate) measure
-latency, throughput and resource use under equivalent conditions. Use
+The [first paced run](agentbench.md#partial-ring-run) covered DiagonalDB
+alone. The [local ERP rehearsal](erp.md) exercises the installed service,
+clients and recovery without a lengthy benchmark. Use
 Python 3.14 for the following offline checks. The counter also needs
 Git history for the pinned implementation.
 

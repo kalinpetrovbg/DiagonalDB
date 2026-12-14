@@ -1,0 +1,139 @@
+{
+  "tasks_per_second": 38.99478929270031,
+  "target": 39,
+  "within_5_percent": true,
+  "commands_per_second": 191.1290602392413,
+  "cpu_ns_per_task": 2133757.443,
+  "latency_ns": {
+    "visible": {
+      "n": 208923,
+      "p50": 9067926,
+      "p95": 153021429,
+      "p99": 275867052
+    },
+    "notification": {
+      "n": 51117,
+      "p50": 8939118,
+      "p95": 12043135,
+      "p99": 56153046
+    },
+    "query": {
+      "n": 1000,
+      "p50": 1343920,
+      "p95": 4092985,
+      "p99": 6977540
+    }
+  },
+  "phases": [
+    {
+      "START": {
+        "usage_usec": 403856,
+        "user_usec": 262506,
+        "system_usec": 141349,
+        "nice_usec": 0,
+        "nr_periods": 19,
+        "nr_throttled": 0,
+        "throttled_usec": 0,
+        "nr_bursts": 0,
+        "burst_usec": 0,
+        "peak": 5885952,
+        "disk": 52,
+        "process_1_sleep": 1488,
+        "process_19_agentbench": 2852,
+        "process_34_sh": 1816
+      },
+      "STOP": {
+        "usage_usec": 57492886,
+        "user_usec": 18521586,
+        "system_usec": 38971300,
+        "nice_usec": 0,
+        "nr_periods": 12842,
+        "nr_throttled": 0,
+        "throttled_usec": 0,
+        "nr_bursts": 0,
+        "burst_usec": 0,
+        "peak": 175747072,
+        "disk": 18280,
+        "process_1_sleep": 1488,
+        "process_19_agentbench": 149632,
+        "process_48_sh": 1868
+      },
+      "active_ns": 1282194209369,
+      "client_cpu_ns": 54604667300,
+      "tasks": 50000,
+      "missed_starts": 18491,
+      "samples": {
+        "submit": 114533,
+        "visible": 104467,
+        "query": 500,
+        "lag": 49999,
+        "notification": 25670
+      },
+      "counts": {
+        "requests": 245370,
+        "batches": 25670,
+        "wakeups": 13544
+      },
+      "client_peak_rss_kib": 102872,
+      "client_memory_peak": 97038336,
+      "server_cpu_ns": 57089030000
+    },
+    {
+      "recovery_ns": 9611222300,
+      "START": {
+        "usage_usec": 17795969,
+        "user_usec": 5984236,
+        "system_usec": 11811733,
+        "nice_usec": 0,
+        "nr_periods": 362,
+        "nr_throttled": 0,
+        "throttled_usec": 0,
+        "nr_bursts": 0,
+        "burst_usec": 0,
+        "peak": 157069312,
+        "disk": 18280,
+        "process_1_sleep": 1552,
+        "process_23_sh": 1912,
+        "process_8_agentbench": 149868
+      },
+      "STOP": {
+        "usage_usec": 70980846,
+        "user_usec": 24360909,
+        "system_usec": 46619936,
+        "nice_usec": 0,
+        "nr_periods": 13186,
+        "nr_throttled": 0,
+        "throttled_usec": 0,
+        "nr_bursts": 0,
+        "burst_usec": 0,
+        "peak": 325251072,
+        "disk": 36716,
+        "process_1_sleep": 1552,
+        "process_38_sh": 1808,
+        "process_8_agentbench": 295128
+      },
+      "journal_ns": 795747052,
+      "first_snapshot": true,
+      "replay_ns": 34981979,
+      "active_ns": 1282250984818,
+      "client_cpu_ns": 48497170000,
+      "tasks": 50000,
+      "missed_starts": 15994,
+      "samples": {
+        "submit": 114567,
+        "visible": 104456,
+        "query": 500,
+        "lag": 49999,
+        "notification": 25447
+      },
+      "counts": {
+        "requests": 704022,
+        "batches": 25447,
+        "wakeups": 13429
+      },
+      "client_peak_rss_kib": 102764,
+      "client_memory_peak": 97529856,
+      "server_cpu_ns": 53184877000
+    }
+  ]
+}

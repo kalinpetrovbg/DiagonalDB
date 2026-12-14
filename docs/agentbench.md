@@ -407,6 +407,32 @@ eligibility from the saved samples and counters without starting Docker.
 This verifies the recorded measurements. Repeating the database checks
 requires a new live run.
 
+## Partial ring run
+
+One DiagonalDB run completed with seed 41, 100 agents and 100,000 tasks
+on the ring. The indexed PostgreSQL run was intentionally stopped.
+Redis and the scan control did not start. This is an incomplete cell.
+It cannot establish a relative performance advantage.
+
+| DiagonalDB observation | Result |
+|---|---:|
+| Effective rate | 38.995 tasks/s |
+| Verified replies | 949,392 |
+| Live batches | 51,117 |
+| Conflict query p99 across 1,000 queries | 6.978 ms |
+| Write to visible p99 | 275.867 ms |
+| Write to notification p99 | 56.153 ms |
+| Combined CPU per task | 2.134 ms |
+
+The active schedule includes backlog. Slow writes can increase visibility
+latency even with the offered average rate. Notification samples cover
+only actionable changes at connected recipients. See the [run parameters](data/agentbench-ring41/trial.json),
+[phase summaries](data/agentbench-ring41/result.json) and raw intervals
+[before](data/agentbench-ring41/before.csv.gz) and [after](data/agentbench-ring41/after.csv.gz)
+the midpoint restart. All expected journal records, retries and lists
+matched. The [local release decision](../ROADMAP.md#20h-real-world-multi-agent-pilot-p0-decision-gate)
+keeps the matched trial and live pilot open.
+
 ## Decision rule
 
 1. Any wrong reply, lost acknowledgement, missing event, duplicate
@@ -435,5 +461,5 @@ requires a new live run.
 
 Report both engineering and performance outcomes, including negative
 ones. Review topology, density, scale and resource limits before deciding
-whether to narrow the workflow or change the design. Step 20H still
-requires a real sandboxed pilot before release or distribution.
+whether to narrow the workflow or change the design. A live ERP pilot and
+a complete comparison remain prerequisites for distributed storage.
