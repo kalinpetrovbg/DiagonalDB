@@ -92,9 +92,20 @@ In [nine calibration runs](docs/agentbench.md#calibration-for-the-first-comparis
 each database processed 10,000 tasks on each graph. PostgreSQL finished
 the active portion fastest on all three. These single runs set the
 offered rates for the [100,000-task trials](docs/agentbench.md#paced-trials).
-Matched latency and CPU comparisons remain open.
-The [ERP pilot](ROADMAP.md#20h-real-world-multi-agent-pilot-p0-decision-gate)
-will test the workflow with real agents and sandboxed records.
+DiagonalDB completed the [first paced run](docs/agentbench.md#partial-ring-run).
+The comparison stopped early, so relative latency and CPU costs remain open.
+
+### Rehearse a backup and restore
+
+Run the [five-agent workflow](docs/erp.md) after building the local
+server. Finance, accounting, sales, inventory and procurement recover
+three exceptions from a stopped copy and clear them without changing
+the original book. No external records or funds are touched.
+
+```sh
+cargo build --locked -p diagonal-server
+python -B drivers/erp.py
+```
 
 ## Choose an API
 

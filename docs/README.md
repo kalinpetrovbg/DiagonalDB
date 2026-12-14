@@ -48,10 +48,10 @@ plaintext. Keep them on a trusted machine.
 | What limits writes? | [Contention](commit-contention.md), [CPU pressure](cpu-pressure.md), [synchronized commits](sync-commits.md) and [grouping policy](sync-groups.md) |
 | How many raw reports fit on one machine? | [Single-machine capacity](capacity.md) |
 
-The [current step](../ROADMAP.md#20g-agentbench-p0-decision-gate)
-compares agent workloads. Published matrix and operator timings apply
-to their own workloads. The real-agent pilot, public v1.0 release and
-distributed storage remain on the [roadmap](../ROADMAP.md).
+The [five-role rehearsal](erp.md) verifies a stopped backup and
+restored client sessions. The [paced comparison](agentbench.md#partial-ring-run)
+remains incomplete. The [roadmap](../ROADMAP.md) separates the local
+release from a live ERP pilot and distributed storage.
 
 ## Earlier layout studies
 

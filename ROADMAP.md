@@ -9,20 +9,20 @@ The database maintains an actionable list for each participant, including
 incompatible outcomes and missed deadlines. The [agent API](docs/agent-contracts.md)
 builds on the same paired matrix as the [delivery workflow](docs/exchanges.md).
 
-**[Step 20G](#20g-agentbench-p0-decision-gate) is in progress.**
-The [calibration](docs/agentbench.md#calibration-for-the-first-comparisons)
-sets the first matched trials at 39 tasks/s on the ring, 40 on the
-uniform graph and 37 on the hub. The [paced comparison](docs/agentbench.md#paced-trials)
-uses 100,000 tasks per engine and records the raw timing samples.
-The interactive matrix remains deferred. Public release and distributed
-storage depend on reviewing the 20G and 20H results.
+**The 1.0 scope is a standalone local database with an agent API.**
+The [first paced run](docs/agentbench.md#partial-ring-run) and the
+[five-role rehearsal](docs/erp.md) inform this decision. The longer
+comparison was stopped before the other implementations finished.
+Version 1.0 focuses on local reconciliation, stable commands and
+recoverable data. Performance leadership, live enterprise adoption
+and distributed deployment remain unverified.
 
 | Phase | Steps | Status | What we want to learn |
 |---|---|---|---|
 | [1. Performance and reliability](#phase-1-performance-and-reliability) | 1–11 | Initial measurements complete | How much traffic can one machine handle, and what survives a crash? |
 | [2. Two-sided reconciliation](#phase-2-two-sided-reconciliation) | 12–16 | Complete for the first workflow | When does a computed diagonal save work for a real application? |
-| [3. Client foundations and public release](#phase-3-a-public-release) | 17–22 | 17–20 complete, 21 deferred, 22 gated | Can an agent application deploy and use DiagonalDB safely? |
-| [3A. AI Agents-First reconciliation](#phase-3a-ai-agents-first-reconciliation-engine) | 20A–20H | 20A–20F complete locally, 20G in progress | Does native reconciliation outperform or simplify equivalent agent workflows? |
+| [3. Client foundations and public release](#phase-3-a-public-release) | 17–22 | 17–20 complete, 21 deferred, 22 local | Can an agent application deploy and use DiagonalDB safely? |
+| [3A. AI Agents-First reconciliation](#phase-3a-ai-agents-first-reconciliation-engine) | 20A–20H | 20A–20F local, 20G partial, 20H sandboxed | Does native reconciliation outperform or simplify equivalent agent workflows? |
 | [4. Distributed storage](#phase-4-distributed-storage) | 23–26 | Gated on agent validation | Can we preserve the same answers across nodes and failures? |
 
 The sequence can change as we learn. When a step closes, link its evidence
@@ -127,7 +127,7 @@ speed advantage was established.
 ## Phase 3. A public release
 
 The [local server](docs/server.md) joins the [embedded Rust API](README.md#rust-api)
-and [MCP server](README.md#mcp-server). The remaining release work follows the AI Agents-First validation gate.
+and [MCP server](README.md#mcp-server). The 1.0 scope covers trusted local operation.
 The optional web matrix remains deferred while the agent workflow is evaluated.
 
 | Step | Deliverable | Acceptance check |
@@ -137,7 +137,7 @@ The optional web matrix remains deferred while the agent workflow is evaluated.
 | 19 | Python and JavaScript drivers | **Complete for Python and Node.js.** [Both clients](docs/clients.md) run 31 shared steps covering the warehouse, nulls, missing values, reconnects and errors. |
 | 20 | One-command Docker setup | **Complete.** [Compose](docs/clients.md#one-command-server) starts the service. After container recreation each client reads a historical delivery written by the other with the original keys. |
 | 21 | Interactive web matrix (optional, deferred) | Select Paris on the diagonal, inspect both reports, correct a quantity and see both endpoint counts update. Verify the display against the API. |
-| 22 | Public v1.0 release (gated on 20G–20H) | Publish versioned artifacts, compatibility and upgrade guidance, backup and restore instructions and known limits. Document TLS or an authenticated secure transport, credential lifecycle, tenant isolation, bounded history and resource limits. Rehearse installation, the agent pilot and recovery from backup on a clean machine. |
+| 22 | Standalone local 1.0 | Verify installation, the five-role rehearsal and a cold restore from a versioned package. Document protocol compatibility, credentials, retention and resource limits. Keep remote deployments outside this release. |
 
 ## Phase 3A. AI Agents-First reconciliation engine
 
@@ -252,7 +252,7 @@ Verify schema compatibility, authorization and idempotent retries.
 
 ### 20G. AgentBench (P0, decision gate)
 
-**In progress.** The [comparison protocol](docs/agentbench.md)
+**Partial, long comparison stopped.** The [comparison protocol](docs/agentbench.md)
 defines the generators, independent reference, indexed PostgreSQL and
 Redis implementations, a PostgreSQL scan control and the scoring rules.
 
@@ -262,8 +262,8 @@ Redis implementations, a PostgreSQL scan control and the scoring rules.
 | Delivery and recovery | Each implementation matched 769 wakeups and 1,238 live recipient batches. The 12 process restarts preserved every acknowledged journal entry checked. Power loss remains untested. |
 | Application code | The [pinned source count](docs/agentbench.md#source-count-results) is 144 lines for DiagonalDB, 226 for PostgreSQL and 202 for Redis. The 50% reduction target was missed against both alternatives. |
 | Calibration | All 714,312 replies matched across nine 10,000-task runs. PostgreSQL completed the active portion fastest on all three graphs. The [raw intervals](docs/agentbench.md#calibration-for-the-first-comparisons) determine the common offered rates. |
-| Performance | Run three seeds on each of three graphs with 100 agents, 100,000 tasks, 10% final conflicts and 5% disconnected subscribers. Publish the raw results and mismatched or failed trials. |
-| Expansion | Evaluate the remaining densities, disconnect rates and larger tiers using the [frozen plan](docs/agentbench.md#frozen-comparison-plan). Keep resource limits and omissions visible. |
+| Paced comparison | DiagonalDB completed 100,000 tasks on the ring. The PostgreSQL run was cancelled, and the other controls did not start. No comparison qualifies for scoring. |
+| Deferred work | The original plan below remains available for a future decision on scaling. No incomplete cell counts as a pass. |
 
 | Dimension | Planned workload |
 |---|---|
@@ -294,23 +294,19 @@ or revise the design before proceeding to distributed storage.
 
 ### 20H. Real-world multi-agent pilot (P0, decision gate)
 
-**Planned after the matched comparison.** The current two-process
-example runs deterministic clients without an ERP or a language model.
+**Local rehearsal complete. Live pilot open.** The [five-role workflow](docs/erp.md)
+checks a failed invoice, a short stock issue and an overdue acknowledgement.
+The original book and a restored copy diverge as expected after correction.
+Indexed PostgreSQL passed the same business checks after restart. The two
+client paths differ and their single-run timings cannot rank databases.
 
-Build a small ERP-style workflow with finance, accounting, sales,
-inventory and procurement agents, using sandboxed records and reversible
-actions. An invoice posting fails, a stock issue disagrees and another
-contract misses its deadline. Agents consume only relevant outstanding
-work, reconcile explicit outcomes and record revisions. Require human
-approval for irreversible or financial actions.
-
-**Acceptance:** run the same seeded workflow with DiagonalDB and the best
-equivalent baseline. Verify every expected exception, correct resolution,
-recovery, end-to-end latency and operational complexity. Record actual
-LLM usage separately from database costs. Document what the database
-does not determine (including semantic truth and correctness of a
-reported external action). Proceed to v1.0 and distribution only after
-reviewing 20G and 20H evidence.
+**Scope decision.** The source reduction missed its target and matched
+performance is inconclusive. The standalone release focuses on local
+applications that want a built-in typed contract, per-agent lists and
+history. A live ERP pilot must still demonstrate operational benefit,
+measure actual model usage separately and require human approval before
+any irreversible or financial action. Distribution remains gated on that
+evidence and a complete matched comparison.
 
 ## Phase 4. Distributed storage
 
