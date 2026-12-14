@@ -18,6 +18,8 @@ fn row(body: &mut String, c: &Contract) -> Result<()> {
         Status::Mismatched => "MISMATCHED",
         Status::Overdue => "OVERDUE",
         Status::Withdrawn => "WITHDRAWN",
+        // Policy books have their own journal and no v1 wire representation.
+        Status::Settled => return Err("POLICY_BOOK_REQUIRED"),
     };
     let reason = match c.reason() {
         Some(Reason::Deadline) => "DEADLINE",

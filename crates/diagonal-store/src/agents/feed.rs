@@ -54,7 +54,7 @@ impl super::Tenant {
             (_, Status::Overdue) => Kind::Overdue,
             (false, Status::Mismatched) => Kind::Opened,
             (true, Status::Mismatched) => Kind::Changed,
-            (true, Status::Resolved | Status::Withdrawn) => Kind::Resolved,
+            (true, Status::Resolved | Status::Withdrawn | Status::Settled) => Kind::Resolved,
             _ => return,
         };
         #[cfg(feature = "bench-internals")]
