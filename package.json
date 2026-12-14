@@ -1,0 +1,19 @@
+{
+  "name": "diagonaldb",
+  "version": "1.1.0-alpha.1",
+  "description": "Node.js client for DiagonalDB contracts, A2A outcomes and paired deliveries",
+  "private": true,
+  "license": "SEE LICENSE IN LICENSE",
+  "repository": "github:kalinpetrovbg/DiagonalDB",
+  "type": "module",
+  "engines": { "node": ">=20" },
+  "exports": "./drivers/javascript/index.mjs",
+  "files": [
+    "drivers/agent-protocol.json",
+    "drivers/javascript/index.mjs",
+    "drivers/javascript/agents.mjs",
+    "drivers/javascript/diagonaldb.mjs",
+    "drivers/javascript/a2a.mjs",
+    "docs/client-packages.md"
+  ]
+}

@@ -33,6 +33,21 @@ python -B drivers/studio.py
 Open [127.0.0.1:7656](http://127.0.0.1:7656/). Studio is available on
 the main branch and was added after the 1.0.0 downloads below.
 
+### Use the 1.1 development clients
+
+[Build the Python wheel and Node.js package](docs/client-packages.md)
+to connect an application to the local 1.0.0 server. The Python wheel
+includes the `diagonaldb` CLI. Query the current task list or inspect a
+previous revision with one agent's private credential file.
+
+```sh
+diagonaldb --credential sales.key diagonal
+diagonaldb --credential sales.key diagonal --at 4
+```
+
+These are local alpha builds. The [installation guide](docs/client-packages.md#verify-the-installed-packages)
+covers the Linux integration test and the Windows CLI limitation.
+
 ## Download DiagonalDB 1.0.0
 
 [Version 1.0.0](https://github.com/kalinpetrovbg/DiagonalDB/releases/tag/v1.0.0)
