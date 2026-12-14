@@ -42,10 +42,11 @@ These are development targets. The current public release remains 1.0.0.
 ### 1.1 work list
 
 - [x] Run a five-agent sandbox in Studio and inspect changes at earlier revisions.
-- [ ] Build and test a Python wheel in a clean environment.
-- [ ] Build and test a JavaScript package in a clean environment.
+- [x] Build the [Python wheel](docs/client-packages.md) and test in a clean Linux environment.
+- [x] Build the Node.js archive and [verify interoperability](drivers/check_packages.py) with the installed Python client.
 - [ ] Publish verified packages to PyPI and npm under approved names.
-- [ ] Provide a CLI for inspecting and updating local agent contracts.
+- [x] Provide a [CLI](docs/client-packages.md#run-the-cli) for local contracts. Verified on Linux.
+- [ ] Verify the generated Windows CLI launcher under the target application control policy.
 - [ ] Add a public product site with an interactive example.
 - [ ] Measure a real model-backed handoff with synthetic inputs and no external side effects.
 

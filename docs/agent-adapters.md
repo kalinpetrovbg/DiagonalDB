@@ -7,6 +7,9 @@ contract, comparison and retry receipts. Each client authenticates as
 one principal. The database records a statement about an external action.
 A task reporting success does not prove that the external action occurred.
 
+The [1.1 client guide](client-packages.md) covers installable alpha
+packages and the agent CLI. The examples below run from the source tree.
+
 ## Run the two-process check
 
 With stable Rust, Python 3.10+ and Node.js 20+ available, run the commands

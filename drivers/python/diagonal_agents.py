@@ -3,9 +3,14 @@ import json
 from pathlib import Path
 import re
 
-from diagonaldb import _Session, ServerError
+if __package__:
+    from .diagonaldb import _Session, ServerError
+else:
+    from diagonaldb import _Session, ServerError
 
-PROTOCOL = json.loads((Path(__file__).resolve().parents[1] / "agent-protocol.json").read_text())
+HERE = Path(__file__).resolve().parent
+ROOT = HERE if __package__ == "diagonaldb" else HERE.parent
+PROTOCOL = json.loads((ROOT / "agent-protocol.json").read_text(encoding="utf-8"))
 FIELDS = PROTOCOL["fields"]
 
 
