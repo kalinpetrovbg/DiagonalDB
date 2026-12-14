@@ -6,12 +6,14 @@ import io
 import json
 import os
 from pathlib import Path
+import re
 import secrets
 import subprocess as sp
-import tarfile
 import sys
+import tarfile
 import tempfile
 import tomllib
+from urllib.parse import urlsplit
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -95,7 +97,76 @@ python3 -B drivers/check_agents.py --server ./bin/diagonal-server
         docker("image", "rm", runtime)
 
 
-def windows(rev, files, prefix, version):
+def powershell(script, **values):
+    # Keep paths and other inputs out of the PowerShell source.
+    shell = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
+    # Use Windows PowerShell's own certificate provider even when started from pwsh 7.
+    env = {**os.environ, **values, "PSMODULEPATH": str(shell.parent / "Modules")}
+    sp.run([shell, "-NoProfile", "-NonInteractive", "-Command", "$ErrorActionPreference='Stop'\n" + script],
+           env=env, check=True, timeout=60)
+
+
+class WindowsSigner:
+    def __init__(self, tool, thumbprint, timestamp_url, store):
+        if not re.fullmatch(r"[a-fA-F0-9]{40}", thumbprint):
+            raise ValueError("expected a 40-digit hexadecimal certificate thumbprint")
+        url = urlsplit(timestamp_url)
+        if (url.scheme not in ("https", "http") or not url.hostname or url.username is not None
+                or url.fragment or any(c.isspace() for c in timestamp_url)):
+            raise ValueError("expected an RFC 3161 server URL without credentials or fragments")
+        if store not in ("CurrentUser", "LocalMachine"):
+            raise ValueError("unsupported signing certificate store")
+        if not tool.is_absolute() or tool.name.lower() != "signtool.exe" or not tool.is_file():
+            raise ValueError("supply the absolute path to the Windows SDK signtool.exe")
+        self.tool = tool
+        self.thumbprint = thumbprint.upper()
+        self.timestamp_url = timestamp_url
+        self.store = store
+
+    def preflight(self):
+        powershell(r"""
+$now = Get-Date
+$certs = @(Get-ChildItem -Path "Cert:\$env:DDB_STORE\My" -CodeSigningCert |
+    Where-Object { $_.Thumbprint -eq $env:DDB_SIGNER -and $_.HasPrivateKey -and
+                   $_.NotBefore -le $now -and $now -lt $_.NotAfter })
+if ($certs.Count -ne 1) { throw 'Expected one current code signing certificate with a private key' }
+""", DDB_STORE=self.store, DDB_SIGNER=self.thumbprint)
+
+    def sign(self, exe):
+        machine = ["/sm"] if self.store == "LocalMachine" else []
+        sp.run([self.tool, "sign", "/s", "My", *machine, "/sha1", self.thumbprint,
+                "/fd", "SHA256", "/tr", self.timestamp_url, "/td", "SHA256", exe],
+               check=True, timeout=180)
+
+    def verify(self, exe):
+        # /tw turns a missing timestamp into a warning. Reject warnings as well as errors.
+        sp.run([self.tool, "verify", "/pa", "/all", "/tw", exe], check=True, timeout=120)
+        powershell("""
+$sig = Get-AuthenticodeSignature -LiteralPath $env:DDB_EXE
+if ($sig.Status -ne 'Valid' -or $sig.SignatureType -ne 'Authenticode' -or
+    !$sig.TimeStamperCertificate -or $sig.SignerCertificate.Thumbprint -ne $env:DDB_SIGNER) {
+    throw 'Expected a valid timestamped Authenticode signature from the selected certificate'
+}
+""", DDB_EXE=str(exe), DDB_SIGNER=self.thumbprint)
+
+
+def signing_options(parser, args):
+    options = (args.signtool, args.windows_cert, args.timestamp_url)
+    if not any(value is not None for value in options) and not args.windows_store and not args.check_signing:
+        return None
+    if sys.platform != "win32" or not all(options):
+        parser.error("signing requires Windows, --signtool, --windows-cert and --timestamp-url")
+    try:
+        signer = WindowsSigner(*options, args.windows_store or "CurrentUser")
+        signer.preflight()
+    except sp.SubprocessError:
+        parser.error("could not confirm a current code signing certificate with a private key")
+    except (ValueError, OSError) as error:
+        parser.error(f"Windows signing preflight failed: {error}")
+    return signer
+
+
+def windows(rev, files, prefix, version, signer=None):
     source = git("archive", "--format=zip", rev, "--", "crates", "Cargo.toml", "Cargo.lock", "LICENSE")
     with tempfile.TemporaryDirectory() as work:
         root = Path(work)
@@ -108,6 +179,8 @@ def windows(rev, files, prefix, version):
         with zipfile.ZipFile(out, "w", compression=zipfile.ZIP_DEFLATED) as archive:
             for name in TOOLS:
                 exe = root / "target/x86_64-pc-windows-msvc/release" / (name + ".exe")
+                if signer:
+                    signer.sign(exe)
                 archive.write(exe, f"{prefix}/bin/{exe.name}")
             for name, content in sorted(files.items()):
                 archive.writestr(f"{prefix}/{name}", content)
@@ -116,6 +189,9 @@ def windows(rev, files, prefix, version):
         with zipfile.ZipFile(io.BytesIO(blob)) as archive:
             archive.extractall(work)
         root = Path(work) / prefix
+        if signer:
+            for name in TOOLS:
+                signer.verify(root / "bin" / (name + ".exe"))
         for name in TOOLS:
             got = sp.check_output([root / "bin" / (name + ".exe"), "--version"], cwd=root, timeout=10)
             if got.decode().strip() != f"{name} {version}":
@@ -132,8 +208,23 @@ def windows(rev, files, prefix, version):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("destination", type=Path)
+    parser.add_argument("destination", type=Path, nargs="?")
+    parser.add_argument("--windows-cert", help="sign both Windows executables with this certificate thumbprint")
+    parser.add_argument("--windows-store", choices=("CurrentUser", "LocalMachine"), help="default: CurrentUser")
+    parser.add_argument("--signtool", type=Path, help="absolute path to the Windows SDK signtool.exe")
+    parser.add_argument("--timestamp-url", help="RFC 3161 timestamp service for signed Windows builds")
+    parser.add_argument("--check-signing", action="store_true", help="check the signing configuration and exit")
     args = parser.parse_args()
+    if not args.check_signing and args.destination is None:
+        parser.error("provide a new output directory")
+    if args.check_signing and args.destination is not None:
+        parser.error("specify either an output directory or --check-signing")
+    signer = signing_options(parser, args)
+    if args.check_signing:
+        print("Found a current code signing certificate with a private key. No files signed.")
+        return
+    if sys.platform == "win32" and not signer:
+        print("Building unsigned Windows binaries. No signing configuration supplied.", file=sys.stderr)
     rev = git("rev-parse", "HEAD").decode().strip()
     version = tomllib.loads(git("show", rev + ":Cargo.toml").decode())["workspace"]["package"]["version"]
     if version != json.loads(git("show", rev + ":drivers/agent-protocol.json"))["version"]:
@@ -148,7 +239,7 @@ def main():
     verify(blob, linux, version)
     artifacts = {linux + ".tar.gz": blob}
     if sys.platform == "win32":
-        artifacts[win + ".zip"] = windows(rev, files, win, version)
+        artifacts[win + ".zip"] = windows(rev, files, win, version, signer)
     args.destination.mkdir(parents=True)
     with (args.destination / "SHA256SUMS").open("x", encoding="ascii", newline="\n") as out:
         for name, data in artifacts.items():
