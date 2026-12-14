@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "diagonal-bench"
-version = "0.0.1"
+version = "1.0.0"
 dependencies = [
  "diagonal-core",
  "diagonal-store",
@@ -12,22 +12,22 @@ dependencies = [
 
 [[package]]
 name = "diagonal-core"
-version = "0.0.1"
+version = "1.0.0"
 
 [[package]]
 name = "diagonal-mcp"
-version = "0.0.1"
+version = "1.0.0"
 dependencies = [
  "diagonal-store",
 ]
 
 [[package]]
 name = "diagonal-server"
-version = "0.0.1"
+version = "1.0.0"
 dependencies = [
  "diagonal-store",
 ]
 
 [[package]]
 name = "diagonal-store"
-version = "0.0.1"
+version = "1.0.0"

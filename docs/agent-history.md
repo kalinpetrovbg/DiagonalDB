@@ -96,7 +96,7 @@ history and idempotency receipts have **no expiry**. Sealing and
 compaction preserve every logical event. Older revisions take time to
 reconstruct proportional to the replayed prefix. Startup, memory and
 disk use grow with retained edits. A configurable retention policy and
-bounded archive strategy remain release work.
+bounded archive strategy remain future work. See the [1.0 backup instructions](installation.md#compatibility-and-recovery).
 
 ## Process termination and compatibility
 
