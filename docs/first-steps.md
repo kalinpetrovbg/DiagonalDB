@@ -2,6 +2,9 @@
 
 [Documentation](README.md) · [Run two processes](agent-adapters.md#run-the-two-process-check) · [Engineering checks](#reproduce-the-engineering-checks)
 
+For prebuilt Windows and Linux packages, follow the [installation guide](installation.md).
+The commands below use the source checkout.
+
 Choose the smallest example that answers your question. Run commands
 from the repository root with stable Rust and Cargo. The embedded
 examples use temporary directories and need no credentials.

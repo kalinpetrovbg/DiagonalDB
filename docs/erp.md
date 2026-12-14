@@ -2,7 +2,8 @@
 
 [Documentation](README.md) · [Local contracts](agent-contracts.md) · [Restore and permissions](agent-history.md)
 
-Run the [rehearsal](../drivers/erp.py) from a source checkout with Python
+For Windows or Linux binaries, [run the packaged example](../README.md#run-five-agents).
+To build locally, run the [rehearsal](../drivers/erp.py) from a source checkout with Python
 3.10+ and stable Rust. It creates private temporary data and starts its
 own loopback listener. It never uses an existing server or ERP account.
 

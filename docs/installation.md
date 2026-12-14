@@ -13,6 +13,11 @@ verification fails.
 
 ## Windows x64
 
+**Windows signing.** Both Windows executables are unsigned. Windows
+Application Control may block them even when the SHA-256 checksum
+matches. Use an environment where your policy permits the binaries. Keep
+application controls enabled.
+
 Use PowerShell with Python on PATH.
 
 ```powershell
