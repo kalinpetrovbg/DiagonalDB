@@ -21,12 +21,33 @@ and distributed deployment remain unverified.
 |---|---|---|---|
 | [1. Performance and reliability](#phase-1-performance-and-reliability) | 1–11 | Initial measurements complete | How much traffic can one machine handle, and what survives a crash? |
 | [2. Two-sided reconciliation](#phase-2-two-sided-reconciliation) | 12–16 | Complete for the first workflow | When does a computed diagonal save work for a real application? |
-| [3. Client foundations and public release](#phase-3-a-public-release) | 17–22 | 17–20 complete, 21 deferred, 22 complete | Can an agent application deploy and use DiagonalDB safely? |
+| [3. Client foundations and public release](#phase-3-a-public-release) | 17–22 | 17–22 complete locally | Can an agent application deploy and use DiagonalDB safely? |
 | [3A. AI Agents-First reconciliation](#phase-3a-ai-agents-first-reconciliation-engine) | 20A–20H | 20A–20F local, 20G partial, 20H sandboxed | Does native reconciliation outperform or simplify equivalent agent workflows? |
 | [4. Distributed storage](#phase-4-distributed-storage) | 23–26 | Gated on agent validation | Can we preserve the same answers across nodes and failures? |
 
 The sequence can change as we learn. When a step closes, link its evidence
 here and record the decision, including any reason to change course.
+
+## Release plan after 1.0.0
+
+These are development targets. The current public release remains 1.0.0.
+
+| Target | Work | Evidence needed |
+|---|---|---|
+| 1.1 | [Studio](docs/studio.md), Python and JavaScript packages, CLI, website and a model-backed example | Install from clean environments, complete a task, inspect a conflict and recover its history. Verify registry ownership and distribution terms before publishing packages. |
+| 1.2 | Operations and remote access | Test TLS and access controls before enabling remote connections. Exercise scheduled backups, bounded history, metrics, power loss and continuous integration. |
+| 1.3 | Evidence from real deployments | Run the 20H pilot and a matched 20G comparison. Publish latency, CPU, integration effort and measured model costs. |
+| 2.0 | Distributed storage | Proceed to steps 23 through 26 only after the 20G and 20H decision. |
+
+### 1.1 work list
+
+- [x] Run a five-agent sandbox in Studio and inspect changes at earlier revisions.
+- [ ] Build and test a Python wheel in a clean environment.
+- [ ] Build and test a JavaScript package in a clean environment.
+- [ ] Publish verified packages to PyPI and npm under approved names.
+- [ ] Provide a CLI for inspecting and updating local agent contracts.
+- [ ] Add a public product site with an interactive example.
+- [ ] Measure a real model-backed handoff with synthetic inputs and no external side effects.
 
 ## Phase 1. Performance and reliability
 
@@ -128,7 +149,7 @@ speed advantage was established.
 
 The [local server](docs/server.md) joins the [embedded Rust API](README.md#rust-api)
 and [MCP server](README.md#mcp-server). The 1.0 scope covers trusted local operation.
-The optional web matrix remains deferred while the agent workflow is evaluated.
+The interactive matrix uses the five-agent workflow in a temporary local database.
 
 | Step | Deliverable | Acceptance check |
 |---|---|---|
@@ -136,7 +157,7 @@ The optional web matrix remains deferred while the agent workflow is evaluated.
 | 18 | Query language | **Complete.** The [query examples](docs/server.md#example-with-two-connections) cover writes, pair inspection, lists and history. The tests compare the persisted snapshot with the embedded API. |
 | 19 | Python and JavaScript drivers | **Complete for Python and Node.js.** [Both clients](docs/clients.md) run 31 shared steps covering the warehouse, nulls, missing values, reconnects and errors. |
 | 20 | One-command Docker setup | **Complete.** [Compose](docs/clients.md#one-command-server) starts the service. After container recreation each client reads a historical delivery written by the other with the original keys. |
-| 21 | Interactive web matrix (optional, deferred) | Select Paris on the diagonal, inspect both reports, correct a quantity and see both endpoint counts update. Verify the display against the API. |
+| 21 | Interactive web matrix | [Studio](docs/studio.md) shows both reports and the open count on each diagonal. [The integration check](drivers/check_studio.py) verifies corrections, historical reads, simultaneous edits and reset. The original warehouse UI example was adapted to agents. |
 | 22 | Standalone local 1.0 | [Windows and Linux packages](docs/installation.md) verified with the five-role rehearsal, cold restore and agent adapters. The guide covers credentials, compatibility, retention and limits. Remote deployment remains out of scope. |
 
 ### Windows distribution after 1.0.0

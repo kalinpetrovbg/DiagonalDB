@@ -11,6 +11,7 @@ of comparison determines which API to use.
 
 | I want to | Guide | What to look for |
 |---|---|---|
+| Explore the agent matrix | [DiagonalDB Studio](studio.md) | Correct a report and inspect both agents at the current and previous revisions. |
 | Install 1.0.0 | [Windows and Linux packages](installation.md) | Verify the checksum, restore a book and start a persistent agent server. |
 | Prepare a Windows release | [Code signing](windows-signing.md) | Check certificate availability, sign both executables and verify the extracted ZIP. |
 | Run an example without a server | [First steps](first-steps.md#run-two-agent-contracts) | Two open tasks with one partner, then zero after a restart. |

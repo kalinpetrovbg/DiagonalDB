@@ -88,17 +88,13 @@ def resolve_work(call, saved):
 
 
 @contextmanager
-def local(server, folder, keys, tokens):
+def running_server(server, folder, keys):
     with sp.Popen([server, "--agents", "--listen", "127.0.0.1:0", "--keys", keys,
                    "--data", folder], stdout=sp.PIPE, text=True) as db:
         try:
             greeting = db.stdout.readline().strip()
             check(greeting.startswith("LISTEN 127.0.0.1:"), "server failed to start")
-            port = int(greeting.rsplit(":", 1)[1])
-            with ExitStack() as stack:
-                clients = {name: stack.enter_context(AgentClient("demo", name, token, port=port))
-                           for name, token in tokens.items()}
-                yield lambda actor, operation, **args: clients[actor].request(operation, **args)
+            yield int(greeting.rsplit(":", 1)[1])
         finally:
             if db.poll() is None:
                 db.terminate()
@@ -107,6 +103,20 @@ def local(server, folder, keys, tokens):
                 except sp.TimeoutExpired:
                     db.kill()
                     db.wait()
+
+
+@contextmanager
+def sessions(port, tokens):
+    with ExitStack() as stack:
+        clients = {name: stack.enter_context(AgentClient("demo", name, token, port=port))
+                   for name, token in tokens.items()}
+        yield lambda actor, operation, **args: clients[actor].request(operation, **args)
+
+
+@contextmanager
+def local(server, folder, keys, tokens):
+    with running_server(server, folder, keys) as port, sessions(port, tokens) as call:
+        yield call
 
 
 def rehearsal(server):
