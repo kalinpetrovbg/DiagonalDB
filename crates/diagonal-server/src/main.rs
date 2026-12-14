@@ -148,6 +148,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut addr: SocketAddr = "127.0.0.1:7654".parse()?;
     while let Some(arg) = args.next() {
         match arg.as_str() {
+            "--version" | "-V" => {
+                println!("diagonal-server {}", env!("CARGO_PKG_VERSION"));
+                return Ok(());
+            }
             "--agents" => agent_mode = true,
             "--data" => data = Some(PathBuf::from(args.next().ok_or(USAGE)?)),
             "--keys" => path = Some(PathBuf::from(args.next().ok_or(USAGE)?)),

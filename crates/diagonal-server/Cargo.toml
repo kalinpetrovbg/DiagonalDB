@@ -1,6 +1,6 @@
 [package]
 name = "diagonal-server"
-description = "Site-scoped TCP service for two-sided delivery reconciliation."
+description = "Local DiagonalDB service for authenticated agent contracts and delivery reconciliation."
 version.workspace = true
 edition.workspace = true
 license-file.workspace = true

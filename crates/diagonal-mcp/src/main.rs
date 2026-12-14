@@ -38,6 +38,10 @@ fn main() -> ExitCode {
             })
         };
         match arg.as_str() {
+            "--version" | "-V" => {
+                println!("diagonaldb-mcp {}", env!("CARGO_PKG_VERSION"));
+                return ExitCode::SUCCESS;
+            }
             "--data" => dir = value("--data"),
             "--lanes" => match value("--lanes").parse() {
                 Ok(n) => opts.lanes = n,

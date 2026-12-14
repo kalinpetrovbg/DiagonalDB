@@ -1,4 +1,5 @@
 """Replay delegation across independent MCP and Node.js processes on loopback."""
+import argparse
 from contextlib import contextmanager
 import json
 from pathlib import Path
@@ -127,6 +128,9 @@ def run(root, port):
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--server", type=Path, default=SERVER)
+    binary = parser.parse_args().server.resolve()
     with tempfile.TemporaryDirectory() as name:
         root = Path(name)
         records = []
@@ -135,7 +139,7 @@ def main():
             records.append(line)
             (root / (agent if tenant == "demo" else tenant)).write_text(line)
         (root / "keys").write_text("".join(records))
-        with sp.Popen([SERVER, "--agents", "--listen", "127.0.0.1:0", "--data", root / "db",
+        with sp.Popen([binary, "--agents", "--listen", "127.0.0.1:0", "--data", root / "db",
                        "--keys", root / "keys"], stdout=sp.PIPE, text=True) as db:
             try:
                 port = int(db.stdout.readline().strip().split(":")[-1])

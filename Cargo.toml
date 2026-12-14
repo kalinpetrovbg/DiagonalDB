@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/diagonal-core", "crates/diagonal-store", "crates/diagonal-mcp", "crates/diagonal-bench", "crates/diagonal-server"]
 
 [workspace.package]
-version = "0.0.1"
+version = "1.0.0"
 edition = "2021"
 license-file = "LICENSE"
 authors = ["Kalin Petrov"]

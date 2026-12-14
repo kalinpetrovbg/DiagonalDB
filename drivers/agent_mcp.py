@@ -99,7 +99,7 @@ class Bridge:
                 return error(-32602, "Invalid initialization")
             self.initialized = True
             data = {"protocolVersion": VERSION, "capabilities": {"tools": {}},
-                    "serverInfo": {"name": "diagonaldb-agents", "version": "0.0.1"}}
+                    "serverInfo": {"name": "diagonaldb-agents", "version": PROTOCOL["version"]}}
         elif method == "ping":
             data = {}
         elif not self.ready:
