@@ -21,6 +21,8 @@ TOOLS = ("diagonal-server", "diagonaldb-mcp")
 INCLUDE = (
     "LICENSE", "drivers/agent-protocol.json", "drivers/agent-tasks.json", "drivers/agent_mcp.py",
     "drivers/check_agents.py", "drivers/erp.py", "drivers/python/diagonal_agents.py",
+    "drivers/studio.py", "drivers/check_studio.py", "drivers/studio/index.html",
+    "drivers/studio/style.css", "drivers/studio/studio.js",
     "drivers/python/diagonaldb.py", "drivers/javascript/a2a.mjs", "drivers/javascript/agents.mjs",
     "drivers/javascript/check_agents.mjs", "drivers/javascript/diagonaldb.mjs",
 )
@@ -88,6 +90,7 @@ python3 -B new_keys.py --agents /tmp/credentials/keys
 test -s /tmp/credentials/keys
 python3 -B drivers/erp.py --server ./bin/diagonal-server
 python3 -B drivers/check_agents.py --server ./bin/diagonal-server
+python3 -B drivers/check_studio.py --server ./bin/diagonal-server
 """
         log = docker("run", "--rm", "-i", "--network=none", "--platform=linux/amd64",
                      "--cpus=2", "--memory=1g", runtime, "sh", "-ec", verify_script,
@@ -200,7 +203,7 @@ def windows(rev, files, prefix, version, signer=None):
         sp.run([sys.executable, "-B", "new_keys.py", "--agents", keys], cwd=root, check=True, timeout=10)
         if not keys.stat().st_size:
             raise ValueError("empty key file")
-        for example in ("erp", "check_agents"):
+        for example in ("erp", "check_agents", "check_studio"):
             sp.run([sys.executable, "-B", f"drivers/{example}.py", "--server", "bin/diagonal-server.exe"],
                    cwd=root, check=True, timeout=120)
     return blob

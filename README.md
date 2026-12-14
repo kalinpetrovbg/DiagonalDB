@@ -16,7 +16,22 @@ processes a missed deadline, DiagonalDB shows both agents the task and the reaso
 A correction updates both lists and their counts in the same transaction.
 The original statements remain available for review.
 
-[Download 1.0.0](#download-diagonaldb-100) · [Run two agents](#the-agent-to-agent-use-case) · [See the evidence](#agentbench-results) · [Choose an API](#choose-an-api) · [Explore the matrix](#why-the-diagonal-matters) · [Documentation](docs/README.md) · [Roadmap](ROADMAP.md)
+[Try Studio](#explore-diagonaldb-studio) · [Download 1.0.0](#download-diagonaldb-100) · [Run two agents](#the-agent-to-agent-use-case) · [See the evidence](#agentbench-results) · [Choose an API](#choose-an-api) · [Explore the matrix](#why-the-diagonal-matters) · [Documentation](docs/README.md) · [Roadmap](ROADMAP.md)
+
+## Explore DiagonalDB Studio
+
+[Open the Studio guide](docs/studio.md) to try the interactive matrix
+from a source checkout. Correct Inventory's report from 98 to 100 and
+watch two counts change. Select an earlier revision to see why the task
+was open. The browser uses a private, temporary database on this machine.
+
+```sh
+cargo build --locked -p diagonal-server
+python -B drivers/studio.py
+```
+
+Open [127.0.0.1:7656](http://127.0.0.1:7656/). Studio is available on
+the main branch and was added after the 1.0.0 downloads below.
 
 ## Download DiagonalDB 1.0.0
 
