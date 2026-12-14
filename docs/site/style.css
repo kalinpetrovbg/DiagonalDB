@@ -67,6 +67,7 @@ h1 { margin: 25px 0 24px; font-size: clamp(49px, 6vw, 82px); line-height: 1.04; 
 em { color: var(--mint); font-style: normal }
 p { color: var(--subtle); font-size: 17px; line-height: 1.65 }
 .pitch p { max-width: min(490px, 86%); font-size: clamp(17px, 1.4vw, 20px); line-height: 1.56 }
+.query { font: .9em var(--mono); color: #d3eee7 }
 .actions { flex-wrap: wrap; gap: 13px; margin-top: 32px }
 .diagram { position: absolute; width: 56%; height: auto; right: -5.7%; top: 50%; transform: translateY(-50%) }
 .block { padding-block: clamp(66px, 7vw, 102px); border-top: 1px solid #20282d }
