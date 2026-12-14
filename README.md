@@ -18,6 +18,18 @@ The original statements remain available for review.
 
 [Website](https://kalinpetrovbg.github.io/DiagonalDB/) · [Interactive demo](https://kalinpetrovbg.github.io/DiagonalDB/#playground) · [Try Studio](#explore-diagonaldb-studio) · [Download 1.0.0](#download-diagonaldb-100) · [Run two agents](#the-agent-to-agent-use-case) · [See the evidence](#agentbench-results) · [Choose an API](#choose-an-api) · [Explore the matrix](#why-the-diagonal-matters) · [Documentation](docs/README.md) · [Roadmap](ROADMAP.md)
 
+## Who decides between 100 and 98?
+
+The [1.1 development engine](docs/resolution.md) can bind a dispute
+policy before either party knows the outcome. Run the same disagreement
+through human review, tolerance, a designated authority, verified evidence,
+a voting panel and two-party agreement. Inspect the accepted value alongside
+both original statements. This example uses a separate embedded Rust book.
+
+```sh
+cargo run --locked -p diagonal-store --example resolution
+```
+
 ## Explore DiagonalDB Studio
 
 [Open the Studio guide](docs/studio.md) to try the interactive matrix

@@ -1,3 +1,4 @@
+use super::resolution::{Policy, Review};
 use super::{checked, BTreeMap, BTreeSet, Result};
 use std::fmt;
 
@@ -39,6 +40,25 @@ impl fmt::Display for Outcome {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Action {
+    /// Trusted host operation that pins a policy before the first report.
+    Govern {
+        id: String,
+        executor: String,
+        expected: Outcome,
+        deadline: Option<u64>,
+        policy: Box<Policy>,
+    },
+    Attest {
+        id: String,
+        version: u64,
+        value: Outcome,
+        reference: String,
+    },
+    Escalate {
+        id: String,
+        version: u64,
+        reference: String,
+    },
     Expect {
         id: String,
         executor: String,
@@ -96,9 +116,67 @@ impl TryFrom<&[&str]> for Action {
     }
 }
 
+impl Action {
+    // Additional journal verbs never enter the 1.0 TCP parser.
+    pub(super) fn from_journal(parts: &[&str]) -> Result<Self> {
+        match parts {
+            ["GOVERN1", id, executor, expected, deadline, fields @ ..] => {
+                let expected = Outcome::parse(expected)?;
+                if matches!(expected, Outcome::Unknown | Outcome::Failed) {
+                    return Err("SYNTAX");
+                }
+                Ok(Self::Govern {
+                    id: checked(id)?.into(),
+                    executor: checked(executor)?.into(),
+                    expected,
+                    deadline: if *deadline == "-" {
+                        None
+                    } else {
+                        Some(deadline.parse().map_err(|_| "SYNTAX")?)
+                    },
+                    policy: Box::new(Policy::parse(fields)?),
+                })
+            }
+            ["ATTEST1", id, version, value, reference] => Ok(Self::Attest {
+                id: checked(id)?.into(),
+                version: version.parse().map_err(|_| "SYNTAX")?,
+                value: Outcome::parse(value)?,
+                reference: checked(reference)?.into(),
+            }),
+            ["ESCALATE1", id, version, reference] => Ok(Self::Escalate {
+                id: checked(id)?.into(),
+                version: version.parse().map_err(|_| "SYNTAX")?,
+                reference: checked(reference)?.into(),
+            }),
+            _ => Self::try_from(parts),
+        }
+    }
+}
+
 impl fmt::Display for Action {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::Govern {
+                id,
+                executor,
+                expected,
+                deadline,
+                policy,
+            } => {
+                let time = deadline.map_or_else(|| "-".to_owned(), |d| d.to_string());
+                write!(f, "GOVERN1 {id} {executor} {expected} {time} {policy}")
+            }
+            Self::Attest {
+                id,
+                version,
+                value,
+                reference,
+            } => write!(f, "ATTEST1 {id} {version} {value} {reference}"),
+            Self::Escalate {
+                id,
+                version,
+                reference,
+            } => write!(f, "ESCALATE1 {id} {version} {reference}"),
             Self::Expect {
                 id,
                 executor,
@@ -135,6 +213,7 @@ pub enum Status {
     Mismatched,
     Overdue,
     Withdrawn,
+    Settled,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -147,6 +226,7 @@ pub struct Contract {
     pub deadline: Option<u64>,
     pub revision: u64,
     pub status: Status,
+    pub review: Option<Box<Review>>,
 }
 
 impl Contract {
@@ -187,6 +267,9 @@ impl Contract {
     }
 }
 
+// Edits dominate this transient enum. Keep the contract inline to avoid an
+// extra allocation on every commit and replay of legacy books.
+#[allow(clippy::large_enum_variant)]
 pub(super) enum Event {
     Register(String),
     Access(String, bool),
@@ -222,6 +305,37 @@ impl Tenant {
     fn transition(&self, actor: &str, edit: Action) -> Result<Contract> {
         let revision = self.revision + 1;
         match edit {
+            Action::Govern {
+                id,
+                executor,
+                expected,
+                deadline,
+                policy,
+            } => {
+                let mut contract = self.transition(
+                    actor,
+                    Action::Expect {
+                        id,
+                        executor,
+                        expected,
+                        deadline,
+                    },
+                )?;
+                policy.validate(self, &contract)?;
+                contract.review = Some(Box::new(Review::new(*policy)));
+                Ok(contract)
+            }
+            Action::Attest {
+                id,
+                version,
+                value,
+                reference,
+            } => self.decide(actor, &id, version, Some(value), reference),
+            Action::Escalate {
+                id,
+                version,
+                reference,
+            } => self.decide(actor, &id, version, None, reference),
             Action::Expect {
                 id,
                 executor,
@@ -246,12 +360,16 @@ impl Tenant {
                     revision,
                     reported: None,
                     status: Status::Pending,
+                    review: None,
                 })
             }
             Action::Withdraw { id } => {
                 let mut c = self.visible(actor, &id)?.clone();
                 if actor != c.requester {
                     return Err("ACCESS");
+                }
+                if c.review.as_ref().is_some_and(|r| r.method.is_some()) {
+                    return Err("POLICY_LOCKED");
                 }
                 if c.status == Status::Withdrawn {
                     return Err("WITHDRAWN");
@@ -274,6 +392,9 @@ impl Tenant {
                 if actor != c.executor {
                     return Err("ACCESS");
                 }
+                if c.review.as_ref().is_some_and(|r| r.method.is_some()) {
+                    return Err("POLICY_LOCKED");
+                }
                 if c.status == Status::Withdrawn {
                     return Err("WITHDRAWN");
                 }
@@ -288,6 +409,9 @@ impl Tenant {
                     Status::Mismatched
                 };
                 c.reported = Some(value);
+                if c.status == Status::Mismatched {
+                    c.start_review();
+                }
                 c.revision = revision;
                 Ok(c)
             }
@@ -315,7 +439,7 @@ impl Tenant {
                     return Err("KEY_REUSE");
                 }
                 Ok(Event::Edit {
-                    contract: self.transition(agent, Action::try_from(rest)?)?,
+                    contract: self.transition(agent, Action::from_journal(rest)?)?,
                     retry: Some((agent.to_string(), key, text.into())),
                 })
             }

@@ -9,6 +9,7 @@ mod feed;
 mod history;
 pub use history::HistoryStats;
 mod model;
+pub mod resolution;
 pub use feed::{Changes, Kind, Notification, REPLAY_LIMIT};
 pub use model::{Action, Contract, Outcome, Reason, Status};
 use model::{Event, Tenant};
@@ -59,15 +60,26 @@ pub struct Snapshot {
 
 pub struct AgentBook {
     db: Store,
+    policies: bool,
     tenants: BTreeMap<String, Tenant>,
 }
 
 impl AgentBook {
     /// Rebuild the registry and contract views from synchronized, ordered events.
     pub fn open(root: impl AsRef<Path>) -> crate::Result<Self> {
-        let db = Store::open_paired(root.as_ref().join("agents-v1"), Options::default())?;
+        Self::open_namespace(root.as_ref().join("agents-v1"), false)
+    }
+
+    /// Opt in to a separate journal. A 1.0 reader cannot interpret policy events.
+    pub fn open_policy_book(root: impl AsRef<Path>) -> crate::Result<Self> {
+        Self::open_namespace(root.as_ref().join("agents-policies-v1"), true)
+    }
+
+    fn open_namespace(path: std::path::PathBuf, policies: bool) -> crate::Result<Self> {
+        let db = Store::open_paired(path, Options::default())?;
         let mut book = Self {
             db,
+            policies,
             tenants: BTreeMap::new(),
         };
         if let Some(log) = book.db.row(LOG) {
@@ -144,6 +156,15 @@ impl AgentBook {
     /// The idempotency namespace is one reporter within one tenant.
     pub fn apply(&mut self, who: &Identity, key: &str, action: Action) -> Result<u64> {
         let state = self.authorized(who)?;
+        match action {
+            Action::Govern { .. } | Action::Attest { .. } | Action::Escalate { .. }
+                if !self.policies =>
+            {
+                return Err("POLICY_BOOK_REQUIRED")
+            }
+            Action::Expect { .. } if self.policies => return Err("POLICY_REQUIRED"),
+            _ => {}
+        }
         let text = format!("EDIT {} {} {}", who.agent, checked(key)?, action);
         if let Some((saved, rev)) = state.keys.get(&(who.agent.clone(), key.to_owned())) {
             return if *saved == text {
@@ -154,12 +175,7 @@ impl AgentBook {
         }
         // Reparse the canonical form to reject malformed identifiers constructed
         // through a public Rust enum as well as over the wire.
-        if text
-            .split_ascii_whitespace()
-            .skip(3)
-            .collect::<Vec<_>>()
-            .as_slice()
-            .try_into()
+        if Action::from_journal(&text.split_ascii_whitespace().skip(3).collect::<Vec<_>>())
             .ok()
             .as_ref()
             != Some(&action)
@@ -279,7 +295,11 @@ impl AgentBook {
                     Some(v) => *v != c.expected,
                     None => c.status == Status::Overdue,
                 };
-                if differs && c.status != Status::Withdrawn {
+                let settled = c.review.as_ref().is_some_and(|r| r.accepted.is_some());
+                if settled != (c.status == Status::Settled) {
+                    return Err("CORRUPT");
+                }
+                if differs && !settled && c.status != Status::Withdrawn {
                     expected.push(c.clone());
                     *counts
                         .entry(format!("p:{}:{peer}", who.tenant))

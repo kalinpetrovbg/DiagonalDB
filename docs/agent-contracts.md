@@ -119,6 +119,10 @@ revision id requester executor expected reported deadline rule status reason
 A single contract read has one peer. A diagonal read counts distinct
 affected peers across its rows.
 
+For policy-based settlement in the 1.1 embedded Rust engine, see
+[Resolution policies](resolution.md). The following commands apply to
+the existing exact-match server.
+
 ## Transition rules
 
 | Command after `APPLY key` | Who can issue it | Result |

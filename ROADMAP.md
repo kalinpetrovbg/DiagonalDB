@@ -34,13 +34,16 @@ These are development targets. The current public release remains 1.0.0.
 
 | Target | Work | Evidence needed |
 |---|---|---|
-| 1.1 | [Studio](docs/studio.md), Python and JavaScript packages, CLI, website and a model-backed example | Install from clean environments, complete a task, inspect a conflict and recover its history. Verify registry ownership and distribution terms before publishing packages. |
+| 1.1 | [Resolution policies](docs/resolution.md), [Studio](docs/studio.md), Python and JavaScript packages, CLI, website and a model-backed example | Install from clean environments, complete a task, inspect a conflict and recover its history. Verify registry ownership and distribution terms before publishing packages. |
 | 1.2 | Operations and remote access | Test TLS and access controls before enabling remote connections. Exercise scheduled backups, bounded history, metrics, power loss and continuous integration. |
 | 1.3 | Evidence from real deployments | Run the 20H pilot and a matched 20G comparison. Publish latency, CPU, integration effort and measured model costs. |
 | 2.0 | Distributed storage | Proceed to steps 23 through 26 only after the 20G and 20H decision. |
 
 ### 1.1 work list
 
+- [x] Pin [six resolution methods](docs/resolution.md) at creation in the embedded engine. Verify both diagonals, vote eligibility, history and restart.
+- [ ] Expose policies through a versioned server API and clients. Provision trusted templates per operation and tenant. Test that callers cannot weaken a required review.
+- [ ] Show the initial method, pending participants, evidence references and decision in Studio. Let visitors compare the same 100 versus 98 dispute in the website simulation.
 - [x] Run a five-agent sandbox in Studio and inspect changes at earlier revisions.
 - [x] Build the [Python wheel](docs/client-packages.md) and test in a clean Linux environment.
 - [x] Build the Node.js archive and [verify interoperability](drivers/check_packages.py) with the installed Python client.

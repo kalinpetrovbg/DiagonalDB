@@ -1,3 +1,6 @@
+#[path = "agents/resolution.rs"]
+mod resolution;
+
 use diagonal_store::agents::{Action, AgentBook, Identity, Outcome, Reason, Status};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
