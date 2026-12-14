@@ -11,6 +11,7 @@ of comparison determines which API to use.
 
 | I want to | Guide | What to look for |
 |---|---|---|
+| Install 1.0.0 | [Windows and Linux packages](installation.md) | Verify the checksum, restore a book and start a persistent agent server. |
 | Run an example without a server | [First steps](first-steps.md#run-two-agent-contracts) | Two open tasks with one partner, then zero after a restart. |
 | Connect two independent agents | [Python, Node.js, MCP and A2A](agent-adapters.md#run-the-two-process-check) | Sales reconnects and finds a report of 98 against a request for 100. |
 | Write a contract and listen for changes | [Local agent protocol](agent-contracts.md) | Register, delegate, report, correct and resume a subscription. |

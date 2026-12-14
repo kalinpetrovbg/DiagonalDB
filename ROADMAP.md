@@ -9,7 +9,7 @@ The database maintains an actionable list for each participant, including
 incompatible outcomes and missed deadlines. The [agent API](docs/agent-contracts.md)
 builds on the same paired matrix as the [delivery workflow](docs/exchanges.md).
 
-**The 1.0 scope is a standalone local database with an agent API.**
+**[DiagonalDB 1.0.0](docs/installation.md) is a standalone local database with an agent API.**
 The [first paced run](docs/agentbench.md#partial-ring-run) and the
 [five-role rehearsal](docs/erp.md) inform this decision. The longer
 comparison was stopped before the other implementations finished.
@@ -21,7 +21,7 @@ and distributed deployment remain unverified.
 |---|---|---|---|
 | [1. Performance and reliability](#phase-1-performance-and-reliability) | 1–11 | Initial measurements complete | How much traffic can one machine handle, and what survives a crash? |
 | [2. Two-sided reconciliation](#phase-2-two-sided-reconciliation) | 12–16 | Complete for the first workflow | When does a computed diagonal save work for a real application? |
-| [3. Client foundations and public release](#phase-3-a-public-release) | 17–22 | 17–20 complete, 21 deferred, 22 local | Can an agent application deploy and use DiagonalDB safely? |
+| [3. Client foundations and public release](#phase-3-a-public-release) | 17–22 | 17–20 complete, 21 deferred, 22 complete | Can an agent application deploy and use DiagonalDB safely? |
 | [3A. AI Agents-First reconciliation](#phase-3a-ai-agents-first-reconciliation-engine) | 20A–20H | 20A–20F local, 20G partial, 20H sandboxed | Does native reconciliation outperform or simplify equivalent agent workflows? |
 | [4. Distributed storage](#phase-4-distributed-storage) | 23–26 | Gated on agent validation | Can we preserve the same answers across nodes and failures? |
 
@@ -137,7 +137,7 @@ The optional web matrix remains deferred while the agent workflow is evaluated.
 | 19 | Python and JavaScript drivers | **Complete for Python and Node.js.** [Both clients](docs/clients.md) run 31 shared steps covering the warehouse, nulls, missing values, reconnects and errors. |
 | 20 | One-command Docker setup | **Complete.** [Compose](docs/clients.md#one-command-server) starts the service. After container recreation each client reads a historical delivery written by the other with the original keys. |
 | 21 | Interactive web matrix (optional, deferred) | Select Paris on the diagonal, inspect both reports, correct a quantity and see both endpoint counts update. Verify the display against the API. |
-| 22 | Standalone local 1.0 | Verify installation, the five-role rehearsal and a cold restore from a versioned package. Document protocol compatibility, credentials, retention and resource limits. Keep remote deployments outside this release. |
+| 22 | Standalone local 1.0 | [Windows and Linux packages](docs/installation.md) verified with the five-role rehearsal, cold restore and agent adapters. The guide covers credentials, compatibility, retention and limits. Remote deployment remains out of scope. |
 
 ## Phase 3A. AI Agents-First reconciliation engine
 
