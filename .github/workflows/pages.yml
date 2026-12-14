@@ -38,14 +38,34 @@ jobs:
           parent=$(git rev-parse FETCH_HEAD)
           tree=$(git ls-tree HEAD:docs -- .nojekyll index.html site | git mktree)
           test "$(git ls-tree --name-only "$tree" | wc -l)" -eq 3
+          commit=$parent
           if [[ "$tree" != "$(git rev-parse "$parent^{tree}")" ]]; then
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             commit=$(git commit-tree "$tree" -p "$parent" -m "Publish site from $(git rev-parse --short HEAD)")
             git push origin "$commit:refs/heads/gh-pages"
           fi
-      # GITHUB_TOKEN pushes alone do not trigger the branch-based Pages build.
-      - name: Request Pages build
+          echo "SITE_COMMIT=$commit" >> "$GITHUB_ENV"
+      - name: Verify the Pages build for this commit
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh api --method POST "repos/$GITHUB_REPOSITORY/pages/builds"
+        shell: bash
+        run: |
+          builds="repos/$GITHUB_REPOSITORY/pages/builds"
+          for attempt in {1..30}; do
+            result=$(gh api "$builds" --jq "[.[] | select(.commit == \"$SITE_COMMIT\")][0].status // \"missing\"")
+            echo "$SITE_COMMIT $result"
+            case "$result" in
+              built) exit 0 ;;
+              errored) exit 1 ;;
+              missing)
+                # Some branch pushes need an explicit request. Allow for GitHub's queue first.
+                if [[ $attempt == 4 ]]; then
+                  gh api --method POST "$builds"
+                fi
+                ;;
+            esac
+            sleep 5
+          done
+          echo "::error::Timed out waiting for the Pages build."
+          exit 1
