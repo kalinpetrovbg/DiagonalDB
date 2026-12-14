@@ -139,6 +139,15 @@ The optional web matrix remains deferred while the agent workflow is evaluated.
 | 21 | Interactive web matrix (optional, deferred) | Select Paris on the diagonal, inspect both reports, correct a quantity and see both endpoint counts update. Verify the display against the API. |
 | 22 | Standalone local 1.0 | [Windows and Linux packages](docs/installation.md) verified with the five-role rehearsal, cold restore and agent adapters. The guide covers credentials, compatibility, retention and limits. Remote deployment remains out of scope. |
 
+### Windows distribution after 1.0.0
+
+The published 1.0.0 executables are unsigned. The [release script](docs/windows-signing.md)
+supports certificate selection, timestamping and verification of both
+extracted executables. The remaining check requires a publisher certificate.
+Sign a new release candidate, download it on a separate Windows machine
+and verify the signer, timestamp, launch and recovery example under the
+target application control policy.
+
 ## Phase 3A. AI Agents-First reconciliation engine
 
 The [agent book](docs/agent-contracts.md) reuses the paired invariant in

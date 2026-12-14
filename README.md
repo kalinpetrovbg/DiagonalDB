@@ -34,10 +34,10 @@ Download [SHA256SUMS](https://github.com/kalinpetrovbg/DiagonalDB/releases/downl
 and verify the archive before extracting it. Review the [license](LICENSE)
 before use. Commercial or production use requires prior written permission.
 
-**Windows signing.** Both Windows executables are unsigned. Windows
+**Windows signing.** Both Windows executables in 1.0.0 are unsigned. Windows
 Application Control may block them even when the SHA-256 checksum
 matches. Use an environment where your policy permits the binaries. Keep
-application controls enabled.
+application controls enabled. See the [signing guide for future releases](docs/windows-signing.md).
 
 ### Run five agents
 
