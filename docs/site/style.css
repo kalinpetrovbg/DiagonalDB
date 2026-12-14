@@ -31,6 +31,7 @@ header { position: relative; z-index: 2; border-bottom: 1px solid #ffffff12 }
 .bar { min-height: 82px; justify-content: space-between; gap: 28px }
 .brand { font-size: 23px; font-weight: 650; letter-spacing: -.9px; gap: 11px }
 .brand:hover { color: var(--text) }
+.brand .suffix { color: #50efc1 }
 nav { gap: clamp(20px, 3.2vw, 46px); font-weight: 500; font-size: 15px; color: #c4cbd0 }
 nav svg, footer svg { width: 14px; height: 14px }
 .button {
