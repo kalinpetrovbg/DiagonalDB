@@ -47,7 +47,8 @@ These are development targets. The current public release remains 1.0.0.
 - [ ] Publish verified packages to PyPI and npm under approved names.
 - [x] Provide a [CLI](docs/client-packages.md#run-the-cli) for local contracts. Verified on Linux.
 - [ ] Verify the generated Windows CLI launcher under the target application control policy.
-- [ ] Add a public product site with an interactive example.
+- [x] Build the [product website](docs/index.html) with a browser-only matrix and three examples.
+- [ ] Verify the public GitHub Pages deployment.
 - [ ] Measure a real model-backed handoff with synthetic inputs and no external side effects.
 
 ## Phase 1. Performance and reliability
