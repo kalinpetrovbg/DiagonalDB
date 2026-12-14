@@ -8,16 +8,66 @@
 
 **The AI Agents-First Database for Autonomous Coordination, State Reconciliation and Conflict Detection.**
 
-*Built for machines. Designed for autonomous collaboration.*
+**Which tasks need my attention, and who can resolve them?**
 
-DiagonalDB is a Rust database built around a paired matrix. Each agent
-records its own statement. The database keeps a count on the diagonal
-and an index of the tasks that need attention. One `DIAGONAL` query
-returns the open contracts, the reason for each exception and the number
-of partners involved. A correction updates both agents' lists in the
-same transaction.
+One `DIAGONAL` query answers both questions. Each agent records its own
+statement in a paired matrix. When reports disagree or the server
+processes a missed deadline, DiagonalDB shows both agents the task and the reason.
+A correction updates both lists and their counts in the same transaction.
+The original statements remain available for review.
 
-[Run two agents](#the-agent-to-agent-use-case) · [See the evidence](#agentbench-results) · [Choose an API](#choose-an-api) · [Explore the matrix](#why-the-diagonal-matters) · [Documentation](docs/README.md) · [Roadmap](ROADMAP.md)
+[Download 1.0.0](#download-diagonaldb-100) · [Run two agents](#the-agent-to-agent-use-case) · [See the evidence](#agentbench-results) · [Choose an API](#choose-an-api) · [Explore the matrix](#why-the-diagonal-matters) · [Documentation](docs/README.md) · [Roadmap](ROADMAP.md)
+
+## Download DiagonalDB 1.0.0
+
+[Version 1.0.0](https://github.com/kalinpetrovbg/DiagonalDB/releases/tag/v1.0.0)
+runs on one trusted machine. Each archive includes the Rust database
+server, Python and JavaScript clients, MCP tools and working examples.
+The server runs without a Rust toolchain, external database or model API.
+
+| Platform | Download | Verify and install |
+|---|---|---|
+| Windows x64 | [ZIP](https://github.com/kalinpetrovbg/DiagonalDB/releases/download/v1.0.0/diagonaldb-1.0.0-windows-x86_64.zip) | [PowerShell instructions](docs/installation.md#windows-x64) |
+| Linux x86-64 (glibc) | [tar.gz](https://github.com/kalinpetrovbg/DiagonalDB/releases/download/v1.0.0/diagonaldb-1.0.0-linux-x86_64.tar.gz) | [Shell instructions](docs/installation.md#linux-x86-64) |
+
+Download [SHA256SUMS](https://github.com/kalinpetrovbg/DiagonalDB/releases/download/v1.0.0/SHA256SUMS)
+and verify the archive before extracting it. Review the [license](LICENSE)
+before use. Commercial or production use requires prior written permission.
+
+**Windows signing.** Both Windows executables are unsigned. Windows
+Application Control may block them even when the SHA-256 checksum
+matches. Use an environment where your policy permits the binaries. Keep
+application controls enabled.
+
+### Run five agents
+
+From the extracted directory, run the [five-agent example](docs/erp.md)
+with Python 3.10+. It starts a temporary server and uses synthetic data.
+
+```powershell
+# Windows
+python -B drivers/erp.py --server bin/diagonal-server.exe
+```
+
+```sh
+# Linux
+python3 -B drivers/erp.py --server ./bin/diagonal-server
+```
+
+```text
+Five agents, three exceptions at revision 11, zero at 14.
+```
+
+Finance flags a failed invoice for human review, inventory corrects a
+stock count and procurement sends a late acknowledgement. All three
+changes happen in a restored copy. Reopening the original shows the
+same three exceptions. No external records or funds change.
+
+[Start a persistent agent server](docs/installation.md#keep-a-local-agent-database)
+or [build from source](docs/first-steps.md). The agent API uses
+authenticated plaintext TCP on loopback. Review the
+[backup and retention limits](docs/installation.md#compatibility-and-recovery)
+before storing long-lived data.
 
 ## The agent-to-agent use case
 
@@ -97,10 +147,9 @@ The comparison stopped early, so relative latency and CPU costs remain open.
 
 ### Rehearse a backup and restore
 
-Run the [five-agent workflow](docs/erp.md) after building the local
-server. Finance, accounting, sales, inventory and procurement recover
-three exceptions from a stopped copy and clear them without changing
-the original book. No external records or funds are touched.
+Run the [packaged example](#run-five-agents) or build it from the
+repository root. The [recovery walkthrough](docs/erp.md) explains how
+to verify permissions, retry a write and inspect an earlier revision.
 
 ```sh
 cargo build --locked -p diagonal-server
