@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#090e11">
+  <title>DiagonalDB — A database for AI agent coordination</title>
+  <meta name="description" content="Store what each agent expects and reports. Find disagreements and missed deadlines in one query. Explore the interactive matrix and download DiagonalDB.">
+  <link rel="icon" href="site/mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="site/style.css">
+  <script defer src="site/playground.js"></script>
+</head>
+<body id="top">
+  <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="arrow" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></symbol>
+    <symbol id="out" viewBox="0 0 24 24"><path d="M6 18 18 6M6 6h12v12"/></symbol>
+    <symbol id="down" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></symbol>
+    <symbol id="reset" viewBox="0 0 24 24"><path d="M3 11a9 9 0 1 1 2.8 7M3 4v7h7"/></symbol>
+    <symbol id="copy-icon" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M16 5V3H4v13h1"/></symbol>
+  </svg>
+  <a class="skip" href="#main">Skip to content</a>
+  <header>
+    <div class="wrap bar">
+      <a class="brand" href="#top"><img src="site/mark.svg" height="31" width="31" alt="">DiagonalDB</a>
+      <nav id="nav" aria-label="Main">
+        <a href="#playground">Playground</a>
+        <a href="#use-cases">Use cases</a>
+        <a href="#benchmarks">Benchmarks</a>
+        <a href="https://github.com/kalinpetrovbg/DiagonalDB/blob/main/docs/README.md">Docs <svg aria-hidden="true"><use href="#out"/></svg></a>
+      </nav>
+      <a class="button small" href="#download"><svg aria-hidden="true"><use href="#down"/></svg> Download</a>
+      <button class="menu" id="toggle" aria-expanded="false" aria-label="Menu" aria-controls="nav"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18"/></svg></button>
+    </div>
+  </header>
+  <main id="main">
+    <section class="hero">
+      <div class="wrap split">
+        <div class="pitch">
+          <a class="release" href="https://github.com/kalinpetrovbg/DiagonalDB/releases/tag/v1.0.0"><i></i> DiagonalDB 1.0.0 is here <svg aria-hidden="true"><use href="#arrow"/></svg></a>
+          <h1>Beyond rows.<br><em>Beyond columns.</em></h1>
+          <p>A database for AI agents. Store what each agent expects and what its partner reports. One query finds the disagreements and missed deadlines for that agent.</p>
+          <div class="actions">
+            <a class="button" href="#playground">Try the demo <svg aria-hidden="true"><use href="#arrow"/></svg></a>
+            <a class="button outline" href="https://github.com/kalinpetrovbg/DiagonalDB">
+              <svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor" stroke="none"><path d="M12 .7a11.6 11.6 0 0 0-3.66 22.61c.58.1.79-.25.79-.56v-2.16c-3.24.71-3.92-1.37-3.92-1.37-.53-1.35-1.3-1.71-1.3-1.71-1.06-.73.08-.72.08-.72 1.17.09 1.79 1.21 1.79 1.21 1.04 1.79 2.74 1.27 3.41.97.1-.76.41-1.27.74-1.56-2.58-.29-5.3-1.29-5.3-5.75 0-1.27.46-2.31 1.2-3.13-.12-.3-.52-1.49.12-3.09 0 0 .98-.31 3.2 1.2a11 11 0 0 1 5.84 0c2.22-1.51 3.2-1.2 3.2-1.2.64 1.6.24 2.79.12 3.09.75.82 1.2 1.86 1.2 3.13 0 4.47-2.72 5.45-5.31 5.74.42.36.79 1.07.79 2.16v3.18c0 .31.21.67.8.56A11.6 11.6 0 0 0 12 .7Z"/></svg>
+              View on GitHub
+            </a>
+          </div>
+        </div>
+        <img class="diagram" src="site/diagonal.svg" width="752" height="514" alt="A matrix of paired statements with the six cells along its diagonal raised and highlighted in mint.">
+      </div>
+    </section>
+    <section id="playground" class="block">
+      <div class="wrap">
+        <div class="eyebrow">Interactive playground</div>
+        <h2>See the diagonal in action.</h2>
+        <p>Each row shows one agent’s statements. The diagonal counts its open tasks.</p>
+        <div class="console">
+          <div class="toolbar">
+            <strong>Agent matrix</strong>
+            <span id="summary" aria-live="polite"></span>
+            <button type="button" id="undo" disabled>Undo</button>
+            <button type="button" id="restart"><svg aria-hidden="true"><use href="#reset"/></svg> Reset</button>
+          </div>
+          <div class="workspace">
+            <div class="board">
+              <noscript>Enable JavaScript to try the matrix or read the <a href="https://github.com/kalinpetrovbg/DiagonalDB/blob/main/docs/erp.md">five-agent walkthrough</a>.</noscript>
+              <table id="matrix" aria-label="Agent statements and open task counts"></table>
+              <div class="legend"><span>Open tasks</span><span>Needs attention</span><span>Closed</span></div>
+            </div>
+            <div class="inspector">
+              <div class="switch" id="examples" role="group" aria-label="Example">
+                <button data-example="stock" aria-pressed="true">Stock</button>
+                <button data-example="invoice" aria-pressed="false">Invoice</button>
+                <button data-example="supply" aria-pressed="false">Supply</button>
+              </div>
+              <div id="detail" aria-live="polite"></div>
+              <button class="button" id="apply">Correct to 100 <svg aria-hidden="true"><use href="#arrow"/></svg></button>
+            </div>
+          </div>
+        </div>
+        <div class="under"><span>This simulation runs in your browser with sample data.</span>
+          <a href="https://github.com/kalinpetrovbg/DiagonalDB/blob/main/docs/studio.md">Run Studio with the local engine <svg aria-hidden="true"><use href="#out"/></svg></a></div>
+      </div>
+    </section>
+    <section class="block" id="use-cases">
+      <div class="wrap">
+        <div class="eyebrow">Use cases</div>
+        <h2>Where agents disagree.</h2>
+        <div class="uses">
+          <article>
+            <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 2 3 9v14l13 7 13-7V9Zm0 28V16L3 9m13 7 13-7M10 5l13 7v5"/></svg>
+            <h3>Inventory reconciliation</h3>
+            <p>Sales asks for 100 units. Inventory counts 98. Both agents see the shortage until a corrected report clears it.</p>
+            <a href="#playground" data-try="stock">Try a recount <svg aria-hidden="true"><use href="#arrow"/></svg></a>
+          </article>
+          <article>
+            <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M7 3h18v26l-5-3-4 3-4-3-5 3V3Zm5 7h8m-8 5h8m-8 5h4"/></svg>
+            <h3>Invoice review</h3>
+            <p>Accounting reports a failed posting. Finance can withdraw the request for human review while retaining the original failure.</p>
+            <a href="#playground" data-try="invoice">Inspect a failure <svg aria-hidden="true"><use href="#arrow"/></svg></a>
+          </article>
+          <article>
+            <svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="13"/><path d="M16 8v9l6 3"/></svg>
+            <h3>Missed deadlines</h3>
+            <p>Procurement misses an acknowledgement. The overdue task appears on both lists. A late reply can still resolve it.</p>
+            <a href="#playground" data-try="supply">Send a late reply <svg aria-hidden="true"><use href="#arrow"/></svg></a>
+          </article>
+        </div>
+      </div>
+    </section>
+    <section class="block" id="benchmarks">
+      <div class="wrap columns">
+        <div>
+          <div class="eyebrow">AgentBench</div>
+          <h2>Less reconciliation code.</h2>
+          <p>In three local tests with 100 simulated agents, each implementation matched all 13,792 reference replies. DiagonalDB needed fewer lines of application code to keep both sides in sync.</p>
+          <a class="textlink" href="https://github.com/kalinpetrovbg/DiagonalDB/blob/main/docs/agentbench.md#source-count-results">Review the methods and data <svg aria-hidden="true"><use href="#out"/></svg></a>
+        </div>
+        <figure>
+          <figcaption>Application-specific lines of code</figcaption>
+          <div class="measure"><span>DiagonalDB</span><i></i><b>144</b></div>
+          <div class="measure"><span>Indexed PostgreSQL</span><i></i><b>226</b></div>
+          <div class="measure"><span>Redis</span><i></i><b>202</b></div>
+          <p>Smaller is better for this measure. The reduction fell short of the 50% target. The long performance comparison remains incomplete.</p>
+        </figure>
+      </div>
+    </section>
+    <section class="block" id="download">
+      <div class="wrap columns">
+        <div>
+          <div class="eyebrow">Quick start · v1.0.0</div>
+          <h2>Run it locally.</h2>
+          <p>Download the Rust server for one trusted machine. The five-agent example needs Python 3.10+ and uses temporary data.</p>
+          <div class="actions">
+            <a class="button" href="https://github.com/kalinpetrovbg/DiagonalDB/releases/download/v1.0.0/diagonaldb-1.0.0-linux-x86_64.tar.gz"><svg aria-hidden="true"><use href="#down"/></svg> Linux x64</a>
+            <a class="button outline" href="https://github.com/kalinpetrovbg/DiagonalDB/releases/download/v1.0.0/diagonaldb-1.0.0-windows-x86_64.zip"><svg aria-hidden="true"><use href="#down"/></svg> Windows x64</a>
+          </div>
+          <p class="fine">Windows binaries are unsigned and may be blocked by local policy. Commercial or production use requires <a href="https://github.com/kalinpetrovbg/DiagonalDB/blob/main/LICENSE">written permission</a>.</p>
+        </div>
+        <div class="start">
+          <h3>Verify, extract and run</h3>
+          <p>Follow the <a href="https://github.com/kalinpetrovbg/DiagonalDB/blob/main/docs/installation.md">installation guide</a> to verify the archive with <a href="https://github.com/kalinpetrovbg/DiagonalDB/releases/download/v1.0.0/SHA256SUMS">SHA256SUMS</a>. Run this command inside the extracted folder.</p>
+          <div class="code">
+            <div class="toolbar" role="group" aria-label="Operating system">
+              <button data-os="linux" aria-pressed="true">Linux</button>
+              <button data-os="windows" aria-pressed="false">Windows</button>
+              <button id="copy"><svg aria-hidden="true"><use href="#copy-icon"/></svg><span aria-live="polite">Copy</span></button>
+            </div>
+            <code id="command">python3 -B drivers/erp.py --server ./bin/diagonal-server</code>
+          </div>
+          <p class="fine">Expected output</p>
+          <samp>Five agents, three exceptions at revision 11, zero at 14.</samp>
+        </div>
+      </div>
+    </section>
+  </main>
+  <footer>
+    <div class="wrap bar">
+      <a class="brand" href="#top"><img src="site/mark.svg" height="31" width="31" alt="">DiagonalDB</a>
+      <a href="https://github.com/kalinpetrovbg/DiagonalDB/blob/main/docs/README.md">Documentation</a>
+      <a href="https://github.com/kalinpetrovbg/DiagonalDB/blob/main/ROADMAP.md">Roadmap</a>
+      <a href="https://github.com/kalinpetrovbg/DiagonalDB/releases/tag/v1.0.0">Release notes</a>
+      <a href="https://github.com/kalinpetrovbg/DiagonalDB/blob/main/LICENSE">License</a>
+      <a href="https://github.com/kalinpetrovbg/DiagonalDB">GitHub <svg aria-hidden="true"><use href="#out"/></svg></a>
+    </div>
+  </footer>
+</body>
+</html>

@@ -1,0 +1,111 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 752 514" fill="none">
+  <title>Six elevated cells on the diagonal of a paired matrix</title>
+  <defs>
+    <linearGradient id="glass" x2=".28" y2="1">
+      <stop stop-color="#213333"/><stop offset="1" stop-color="#0d191e"/>
+    </linearGradient>
+    <linearGradient id="nearGlass" x2=".3" y2="1">
+      <stop stop-color="#24554c"/><stop offset=".76" stop-color="#122728"/><stop offset="1" stop-color="#193431"/>
+    </linearGradient>
+    <linearGradient id="surface" x2=".64" y2="1">
+      <stop stop-color="#bdffed"/><stop offset=".38" stop-color="#63ffd2"/><stop offset="1" stop-color="#11d89e"/>
+    </linearGradient>
+    <linearGradient id="face" x2=".1" y2="1">
+      <stop stop-color="#24f2ae"/><stop offset=".53" stop-color="#0f9f82"/><stop offset="1" stop-color="#075850"/>
+    </linearGradient>
+    <linearGradient id="side" x2="0" y2="1">
+      <stop stop-color="#13c997"/><stop offset="1" stop-color="#073e3b"/>
+    </linearGradient>
+    <radialGradient id="shine">
+      <stop stop-color="#0bf4af" stop-opacity=".42"/><stop offset="1" stop-color="#06dbac" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="fade">
+      <stop offset=".5" stop-color="white"/><stop offset="1" stop-color="white" stop-opacity="0"/>
+    </radialGradient>
+    <mask id="edges"><rect width="752" height="514" fill="url(#fade)"/></mask>
+    <path id="top" d="M-14.5-26Q-12.5-28-9-27L45-10.5Q49-9 46-6L15 26Q13 28 9 27L-45 10.5Q-49 9-46 6Z"/>
+    <g id="base" stroke="#284046" stroke-linejoin="round">
+      <path d="M-47 8v22q0 1.8 3 2.8L10 49q3 1 4-1V26Z" fill="#0b181c"/>
+      <path d="M47-8v22q0 2-2 4L14 49l-1-22Z" fill="#071013"/>
+    </g>
+    <g id="tile">
+      <use href="#base"/><use href="#top" fill="url(#glass)" stroke="#49615e"/>
+    </g>
+    <g id="near">
+      <use href="#base"/><use href="#top" fill="url(#nearGlass)" stroke="#40766a"/>
+    </g>
+    <g id="lit">
+      <ellipse rx="91" ry="76" fill="url(#shine)"/>
+      <g transform="translate(0,-29)" stroke-linejoin="round">
+        <path d="M-47 8v46q0 2 3 3L10 73q3 1 4-1V26Z" fill="url(#face)" stroke="#19c9a0"/>
+        <path d="M47-8v46q0 2-2 4L14 73l-1-46Z" fill="url(#side)" stroke="#13a98c"/>
+        <path d="M-46 40l59 18 33-34M-46 46l59 18 33-34" stroke="#76ffcc" opacity=".27"/>
+        <path d="M13 28v44" stroke="#7cfad9"/>
+        <use href="#top" fill="url(#surface)" stroke="#ccfff0" stroke-width="1.5"/>
+      </g>
+    </g>
+    <g id="guide">
+      <path d="M0-29v-82" stroke="#76f9d1" stroke-dasharray="3 5" opacity=".48"/>
+      <circle cy="-111" r="2.7" fill="#94efda"/>
+    </g>
+    <g id="node" stroke="#38d7ae">
+      <circle r="7" stroke-opacity=".38"/><circle r="2.5" fill="#85ffdd"/>
+    </g>
+  </defs>
+  <g mask="url(#edges)">
+    <path stroke="#297369" stroke-width=".8" opacity=".5" d="M88 -265l-684 741M88 -265l1311 399M157 -244l-684 741M52 -226l1311 399M226 -223l-684 741M16 -187l1311 399M295 -202l-684 741M-20 -148l1311 399M364 -181l-684 741M-56 -109l1311 399M433 -160l-684 741M-92 -70l1311 399M502 -139l-684 741M-128 -31l1311 399M571 -118l-684 741M-164 8l1311 399M640 -97l-684 741M-200 47l1311 399M709 -76l-684 741M-236 86l1311 399M778 -55l-684 741M-272 125l1311 399M847 -34l-684 741M-308 164l1311 399M916 -13l-684 741M-344 203l1311 399M985 8l-684 741M-380 242l1311 399M1054 29l-684 741M-416 281l1311 399M1123 50l-684 741M-452 320l1311 399M1192 71l-684 741M-488 359l1311 399M1261 92l-684 741M-524 398l1311 399M1330 113l-684 741M-560 437l1311 399"/>
+    <ellipse cx="380" cy="247" rx="342" ry="203" fill="url(#shine)" opacity=".55"/>
+  </g>
+  <g stroke="#398372" stroke-linejoin="round">
+    <path d="M71 103l104 32 55-60 92 28m326 213 59 18 39-41M244 334l-87 94-118-36M476 147l97-105 125 38"/>
+    <path opacity=".55" d="M13 190l114 35 55-60m336 235 74 22 107-116M146 319l-62 68m318-253 80-87"/>
+  </g>
+  <use href="#node" x="71" y="103"/><use href="#node" x="698" y="80"/>
+  <use href="#node" x="39" y="392"/><use href="#node" x="592" y="422"/>
+  <path d="M285 85l415 126-217 235L68 319z" transform="translate(-10 25)" fill="#061516" stroke="#19826b" opacity=".8"/>
+  <g>
+    <use href="#lit" x="286" y="95"/>
+    <use href="#near" x="355" y="116"/>
+    <use href="#tile" x="424" y="137"/>
+    <use href="#tile" x="493" y="158"/>
+    <use href="#tile" x="562" y="179"/>
+    <use href="#tile" x="631" y="200"/>
+    <use href="#near" x="250" y="134"/>
+    <use href="#lit" x="319" y="155"/>
+    <use href="#near" x="388" y="176"/>
+    <use href="#tile" x="457" y="197"/>
+    <use href="#tile" x="526" y="218"/>
+    <use href="#tile" x="595" y="239"/>
+    <use href="#tile" x="214" y="173"/>
+    <use href="#near" x="283" y="194"/>
+    <use href="#lit" x="352" y="215"/>
+    <use href="#near" x="421" y="236"/>
+    <use href="#tile" x="490" y="257"/>
+    <use href="#tile" x="559" y="278"/>
+    <use href="#tile" x="178" y="212"/>
+    <use href="#tile" x="247" y="233"/>
+    <use href="#near" x="316" y="254"/>
+    <use href="#lit" x="385" y="275"/>
+    <use href="#near" x="454" y="296"/>
+    <use href="#tile" x="523" y="317"/>
+    <use href="#tile" x="142" y="251"/>
+    <use href="#tile" x="211" y="272"/>
+    <use href="#tile" x="280" y="293"/>
+    <use href="#near" x="349" y="314"/>
+    <use href="#lit" x="418" y="335"/>
+    <use href="#near" x="487" y="356"/>
+    <use href="#tile" x="106" y="290"/>
+    <use href="#tile" x="175" y="311"/>
+    <use href="#tile" x="244" y="332"/>
+    <use href="#tile" x="313" y="353"/>
+    <use href="#near" x="382" y="374"/>
+    <use href="#lit" x="451" y="395"/>
+  </g>
+  <g>
+    <use href="#guide" x="319" y="155"/>
+    <use href="#guide" x="352" y="215"/>
+    <use href="#guide" x="385" y="275"/>
+    <use href="#guide" x="418" y="335"/>
+    <use href="#guide" x="451" y="395"/>
+  </g>
+</svg>
