@@ -12,6 +12,7 @@ of comparison determines which API to use.
 | I want to | Guide | What to look for |
 |---|---|---|
 | Install the development clients | [Python, Node.js and the CLI](client-packages.md) | Build and test both local packages against the 1.0 server. |
+| Try the website without installing anything | [Interactive playground](https://kalinpetrovbg.github.io/DiagonalDB/#playground) | Explore a browser simulation of three tasks shared by five agents. |
 | Explore the agent matrix | [DiagonalDB Studio](studio.md) | Correct a report and inspect both agents at the current and previous revisions. |
 | Install 1.0.0 | [Windows and Linux packages](installation.md) | Verify the checksum, restore a book and start a persistent agent server. |
 | Prepare a Windows release | [Code signing](windows-signing.md) | Check certificate availability, sign both executables and verify the extracted ZIP. |

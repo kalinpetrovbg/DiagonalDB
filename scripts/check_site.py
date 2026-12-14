@@ -54,7 +54,7 @@ def check():
                 raise ValueError(f"missing local asset {url}")
             if asset.suffix == ".svg":
                 ElementTree.parse(asset)
-        elif url != REPO and not url.startswith(REPO + "/releases/"):
+        elif url not in (REPO, "https://kalinpetrovbg.github.io/DiagonalDB/") and not url.startswith(REPO + "/releases/"):
             raise ValueError(f"unexpected website URL {url}")
     print(f"Checked {len(page.ids)} IDs and {len(page.references)} distinct references for {release}.")
 

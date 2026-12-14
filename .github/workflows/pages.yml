@@ -1,0 +1,51 @@
+name: Publish project site
+on:
+  push:
+    branches: [main]
+    paths:
+      - docs/.nojekyll
+      - docs/index.html
+      - docs/site/**
+      - scripts/check_site.py
+      - .github/workflows/pages.yml
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+
+concurrency:
+  group: publish-project-site
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+      - name: Validate links and script
+        run: |
+          python3 scripts/check_site.py
+          node --check docs/site/playground.js
+      - name: Publish only the website to gh-pages
+        shell: bash
+        run: |
+          git fetch --depth=1 origin refs/heads/gh-pages
+          parent=$(git rev-parse FETCH_HEAD)
+          tree=$(git ls-tree HEAD:docs -- .nojekyll index.html site | git mktree)
+          test "$(git ls-tree --name-only "$tree" | wc -l)" -eq 3
+          if [[ "$tree" != "$(git rev-parse "$parent^{tree}")" ]]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            commit=$(git commit-tree "$tree" -p "$parent" -m "Publish site from $(git rev-parse --short HEAD)")
+            git push origin "$commit:refs/heads/gh-pages"
+          fi
+      # GITHUB_TOKEN pushes alone do not trigger the branch-based Pages build.
+      - name: Request Pages build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api --method POST "repos/$GITHUB_REPOSITORY/pages/builds"
