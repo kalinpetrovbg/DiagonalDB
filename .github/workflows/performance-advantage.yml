@@ -1,0 +1,63 @@
+name: P04 Diagonal Advantage diagnostics
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/performance-advantage.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: performance-advantage
+  cancel-in-progress: false
+
+jobs:
+  compare:
+    name: Advantage ${{ matrix.density }}bp seed ${{ matrix.seed }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        density: [10, 100, 1000, 5000]
+        seed: [41, 73, 107]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+      - name: Record host and prepare images
+        run: |
+          set -euo pipefail
+          mkdir -p target/p04-evidence
+          {
+            git rev-parse HEAD
+            uname -a
+            lscpu
+            free -h
+            df -T .
+            docker info
+          } > target/p04-evidence/host.txt
+          for image in rust:1-slim postgres:17 redis:7.4-alpine ghcr.io/astral-sh/uv:python3.14-bookworm-slim; do
+            docker pull "$image"
+            docker image inspect "$image" --format '{{.Id}} {{json .RepoDigests}}' >> target/p04-evidence/images.txt
+          done
+      - name: Test AgentBench reference and compile benchmark
+        run: |
+          set -euo pipefail
+          python -B -m unittest discover -s crates/diagonal-bench/agentbench 2>&1 | tee target/p04-evidence/tests.log
+          python -m py_compile crates/diagonal-bench/agentbench/advantage.py
+      - name: Compare native counts, lists and hot-peer delivery
+        run: |
+          set -o pipefail
+          python -B crates/diagonal-bench/agentbench/advantage.py target/p04-evidence/cell --density "${{ matrix.density }}" --seed "${{ matrix.seed }}" --tasks 10000 2>&1 | tee target/p04-evidence/run.log
+      - name: Preserve diagnostic evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: advantage-${{ matrix.density }}bp-${{ matrix.seed }}-diagnostic
+          path: target/p04-evidence/
+          if-no-files-found: warn
