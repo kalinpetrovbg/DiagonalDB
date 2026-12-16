@@ -1,0 +1,66 @@
+name: P03 full-size AgentBench diagnostics
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/performance-agentbench.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: performance-agentbench
+  cancel-in-progress: false
+
+jobs:
+  compare:
+    name: AgentBench ${{ matrix.graph }} seed ${{ matrix.seed }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        graph: [ring, uniform, hub]
+        seed: [41, 73, 107]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+      - name: Record host and prepare images
+        run: |
+          set -euo pipefail
+          mkdir -p target/p03-evidence
+          {
+            git rev-parse HEAD
+            uname -a
+            lscpu
+            free -h
+            df -T .
+            docker info
+          } > target/p03-evidence/host.txt
+          for image in rust:1-slim postgres:17 redis:7.4-alpine ghcr.io/astral-sh/uv:python3.14-bookworm-slim; do
+            docker pull "$image"
+            docker image inspect "$image" --format '{{.Id}} {{json .RepoDigests}}' >> target/p03-evidence/images.txt
+          done
+      - name: Test AgentBench reference implementation
+        run: |
+          set -o pipefail
+          python -B -m unittest discover -s crates/diagonal-bench/agentbench 2>&1 | tee target/p03-evidence/tests.log
+      - name: Calibrate and compare 100000 tasks per engine
+        run: |
+          set -o pipefail
+          python -B crates/diagonal-bench/agentbench/hosted_diagnostic.py target/p03-evidence/cell --graph "${{ matrix.graph }}" --seed "${{ matrix.seed }}" 2>&1 | tee target/p03-evidence/run.log
+      - name: Independently recompute raw summaries
+        run: |
+          set -o pipefail
+          python -B crates/diagonal-bench/agentbench/hosted_diagnostic.py target/p03-evidence/cell --graph "${{ matrix.graph }}" --seed "${{ matrix.seed }}" --verify 2>&1 | tee target/p03-evidence/verify.log
+      - name: Preserve diagnostic evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: agentbench-${{ matrix.graph }}-${{ matrix.seed }}-diagnostic
+          path: target/p03-evidence/
+          if-no-files-found: warn
