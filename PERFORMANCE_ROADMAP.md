@@ -72,8 +72,8 @@ The smoke comparison is deliberately ineligible for scoring. Full AgentBench run
 
 - [x] P01 — collect and verify initial baseline artifacts (2026-12-16; [run 49757759783](https://github.com/kalinpetrovbg/DiagonalDB/actions/runs/49757759783))
 - [x] P02 — standard benchmark coverage and matched competitor diagnostic baselines (2026-12-16; controlled release claims remain open)
-- [ ] P03 — complete matched AgentBench comparison
-- [ ] P04 — Diagonal Advantage results
+- [x] P03 — nine full-size matched AgentBench diagnostic cells completed; controlled release gate remains open
+- [ ] P04 — Diagonal Advantage diagnostics started (count/list/hot-peer delivery); controlled and concurrent tests remain open
 - [ ] P05 — bottleneck profiles
 - [ ] P06 — measured optimization results
 - [ ] P07 — scale and efficiency results
@@ -107,3 +107,24 @@ P02 begins with a standalone standard-workload diagnostic suite. P03 remains gat
 | Mixed 50% writes, 16 clients | 25,352 | 17,853 | 30,598 |
 
 Uniform point-read p99 medians: 25.763, 56.609, 48.618 µs respectively. Bulk p99 has only 20 samples per trial and is descriptive. All engines ran sequentially with two CPU and 2 GiB engine limits and a one-CPU client. The scalar DiagonalDB adapter is benchmark-only; the PostgreSQL baseline uses text SQL upsert rather than prepared statements or COPY; Redis uses SET/MSET. These client and protocol costs, small working sets and shared host variation limit generalization. Relaxed durability configurations are not identical power-loss guarantees. Concurrent workers own disjoint keys. P02 diagnostic coverage is complete; independent controlled comparison and optimized baseline variants remain necessary for any release claim. No agent-coordination speed advantage is inferred from this scalar test.
+
+## P03 execution evidence (2026-12-16)
+
+[Run 49762767067](https://github.com/kalinpetrovbg/DiagonalDB/actions/runs/49762767067): all nine cells completed successfully and all nine passed the existing offered-rate match test. 100 agents, 100,000 tasks per engine, four implementations, three topologies, three seeds; 3.6 million task lifecycles across implementations. Each cell was calibrated independently on its own hosted runner. Targets ranged from 218 to 1,286 tasks/s. The original frozen calibration and scoring protocol remain unchanged; hosted diagnostic results are not release-score eligible.
+
+| Median across nine cells | DiagonalDB | PostgreSQL | Redis |
+|---|---:|---:|---:|
+| CPU ms/task | 0.342 | 0.647 | 0.412 |
+| Visibility p99 (ms) | 1.506 | 58.991 | 7.179 |
+| Notification p99 (ms) | 0.501 | 1.309 | 0.745 |
+| Full conflict query p99 (ms) | 1.013 | 0.765 | 0.710 |
+
+Median within-cell competitor/DiagonalDB ratios: PostgreSQL CPU 2.203, visibility 11.720, notification 2.198, query 0.615; Redis CPU 1.254, visibility 1.603, notification 1.418, query 0.679. Full conflict reads remain a weakness. Differences in hosted hardware/load and benchmark client paths prevent general release claims. The controlled decision gate remains open.
+
+## P04 diagnostic design (2026-12-16)
+
+A separate benchmark-only adapter uses the existing AgentBook contract, history, receipt and bounded feed semantics, plus an authorized count-only read of the two native diagonal cells. PostgreSQL receives atomically maintained open-contract and distinct-peer counts, with its indexed conflict projection; Redis uses native ZCARD/HLEN. The frozen P03 scoring implementations are not modified. The new comparison does not imply a public count-only API.
+
+First matrix: 100 agents, 10,000 contracts, hub-skewed endpoint distribution, 0.1/1/10/50% initial open conflicts, seeds 41/73/107. For each of three engines, measure 1,000 observations each for uniform/hot count and full list reads, and 1,000 hot-peer corrections/resolutions with actual visibility and two-endpoint notification observations. Target 100 operations/s; record result cardinality, raw samples, p50/p95/p99, dispatch lag, matched-rate decision and container resource counters. An independent reference verifies all checked replies and notification contents. No claim is made for concurrent hot writers, 100k/1M/10M contracts, per-phase server CPU, power loss or dedicated-host results in this initial diagnostic matrix; those remain separate work. The native count-only path is benchmark-feature gated, and no production server interface changes are introduced.
+
+Workflow: [performance-advantage.yml](.github/workflows/performance-advantage.yml). No P04 results yet.
