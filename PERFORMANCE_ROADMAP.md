@@ -73,8 +73,8 @@ The smoke comparison is deliberately ineligible for scoring. Full AgentBench run
 - [x] P01 — collect and verify initial baseline artifacts (2026-12-16; [run 49757759783](https://github.com/kalinpetrovbg/DiagonalDB/actions/runs/49757759783))
 - [x] P02 — standard benchmark coverage and matched competitor diagnostic baselines (2026-12-16; controlled release claims remain open)
 - [x] P03 — nine full-size matched AgentBench diagnostic cells completed; controlled release gate remains open
-- [ ] P04 — Diagonal Advantage diagnostics started (count/list/hot-peer delivery); controlled and concurrent tests remain open
-- [ ] P05 — bottleneck profiles
+- [x] P04 — initial Diagonal Advantage diagnostics complete; controlled and concurrent tests remain open
+- [ ] P05 — bottleneck profiling launched; verified evidence pending
 - [ ] P06 — measured optimization results
 - [ ] P07 — scale and efficiency results
 - [ ] P08 — history and recovery results
@@ -127,4 +127,24 @@ A separate benchmark-only adapter uses the existing AgentBook contract, history,
 
 First matrix: 100 agents, 10,000 contracts, hub-skewed endpoint distribution, 0.1/1/10/50% initial open conflicts, seeds 41/73/107. For each of three engines, measure 1,000 observations each for uniform/hot count and full list reads, and 1,000 hot-peer corrections/resolutions with actual visibility and two-endpoint notification observations. Target 100 operations/s; record result cardinality, raw samples, p50/p95/p99, dispatch lag, matched-rate decision and container resource counters. An independent reference verifies all checked replies and notification contents. No claim is made for concurrent hot writers, 100k/1M/10M contracts, per-phase server CPU, power loss or dedicated-host results in this initial diagnostic matrix; those remain separate work. The native count-only path is benchmark-feature gated, and no production server interface changes are introduced.
 
-Workflow: [performance-advantage.yml](.github/workflows/performance-advantage.yml). No P04 results yet.
+Workflow: [performance-advantage.yml](.github/workflows/performance-advantage.yml). Initial P04 results are documented below.
+
+## P04 execution evidence (2026-12-16)
+
+[Run 49789475407](https://github.com/kalinpetrovbg/DiagonalDB/actions/runs/49789475407): 12/12 cells completed, all seven phases in every cell passed the offered-rate match test. 252,000 measurements across three engines (seven metrics, 1,000 observations each, 12 cells). Medians of per-cell p99 latency in ms:
+
+| Phase | DiagonalDB | PostgreSQL | Redis |
+|---|---:|---:|---:|
+| Uniform count | 0.158 | 0.476 | 0.404 |
+| Hot count | 0.154 | 0.437 | 0.387 |
+| Uniform list | 0.504 | 0.643 | 0.582 |
+| Hot list | 1.082 | 0.841 | 1.333 |
+| Hot commit | 1.142 | 1.216 | 1.289 |
+| Hot visibility | 1.380 | 1.561 | 1.542 |
+| Hot notification | 1.544 | 1.909 | 1.724 |
+
+Hot count beat PostgreSQL in 12/12 cells (median paired ratio 2.101) and Redis in 11/12 (1.437). Uniform count paired ratios 1.922 and 1.836. Hot list at 50% initial conflict density had median p99 6.994 ms versus 2.485 ms PostgreSQL and 7.493 ms Redis. The dense-list bottleneck is the primary P05 investigation. These are diagnostic results, not proof of an architecture-only advantage: transport and client paths differ, and the host is shared. The initial benchmark does not include concurrent hot writers or larger datasets; controlled release gate remains open.
+
+## P05 profiling design (2026-12-16)
+
+[Workflow](.github/workflows/performance-profiling.yml) uses an optimized Rust build with debug symbols. Four fresh 10,000-contract fixtures have 100 agents and all contracts attached to one hot endpoint, with 0.1/1/10/50% open conflicts. This deliberately isolates worst-case cardinality; it is not the identical P04 hub distribution. Measure 1,000 count and full-list reads; separately clock index traversal, validation and contract cloning, count reads and response formatting. Verify each instrumented snapshot against the normal path and an independent scan. Allocation calls and requested bytes are collected in a separate pass (not net retained memory). Measure the adapter-style outer mutex with 1/4/8 reader threads, native correction/visibility/feed timings, paired-store WAL sync timing, and a separate syscall summary. Collect Callgrind instruction profiles with debug symbols; instruction counts are not native CPU-time measurements. No algorithm optimization in this stage. Native feed timing excludes network delivery; contention uses an embedded simulation, not production network throughput. WAL microbenchmark is not a full AgentBook commit breakdown. Hardware counters and per-function wall-clock attribution may require a dedicated host. P05 results pending.
