@@ -1,0 +1,105 @@
+name: Performance baseline
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/performance-baseline.yml'
+      - 'PERFORMANCE_ROADMAP.md'
+  workflow_dispatch:
+    inputs:
+      calibration:
+        description: 'Also run diagnostic 10k-task ring calibration (not scored)'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: performance-baseline
+  cancel-in-progress: false
+
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Record environment
+        run: |
+          mkdir -p target/performance-evidence
+          {
+            git rev-parse HEAD
+            uname -a
+            lscpu
+            free -h
+            df -T .
+            rustc -Vv
+            cargo -V
+          } > target/performance-evidence/environment.txt
+      - name: Workspace correctness
+        run: |
+          set -o pipefail
+          cargo test --locked --workspace 2>&1 | tee target/performance-evidence/tests.log
+      - name: Native scalar storage baseline (Write, not fsync)
+        run: |
+          set -o pipefail
+          cargo run --release --locked -p diagonal-bench -- engine --quick 2>&1 | tee target/performance-evidence/engine.log
+      - name: One million paired reports (Sync)
+        run: |
+          set -o pipefail
+          cargo run --release --locked -p diagonal-bench -- capacity 1 2>&1 | tee target/performance-evidence/capacity.log
+      - name: Preserve diagnostic evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-performance-evidence
+          path: target/performance-evidence/
+          if-no-files-found: warn
+
+  agent-smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+      - name: Record environment and pull benchmark images
+        run: |
+          mkdir -p target/performance-evidence
+          for image in rust:1-slim postgres:17 redis:7.4-alpine ghcr.io/astral-sh/uv:python3.14-bookworm-slim; do
+            docker pull "$image"
+            docker image inspect "$image" --format '{{.Id}} {{json .RepoDigests}}' >> target/performance-evidence/images.txt
+          done
+          {
+            git rev-parse HEAD
+            lscpu
+            free -h
+            docker info
+            python -V
+          } > target/performance-evidence/environment.txt
+      - name: AgentBench reference tests
+        run: |
+          set -o pipefail
+          python -B -m unittest discover -s crates/diagonal-bench/agentbench 2>&1 | tee target/performance-evidence/agent-tests.log
+      - name: Four-engine AgentBench smoke (400 tasks per engine, unscored)
+        run: |
+          set -o pipefail
+          python -B crates/diagonal-bench/agentbench/score.py target/performance-smoke --smoke 2>&1 | tee target/performance-evidence/agent-smoke.log
+          python -B crates/diagonal-bench/agentbench/score.py target/performance-smoke --verify 2>&1 | tee target/performance-evidence/agent-verify.log
+      - name: Optional diagnostic calibration
+        if: inputs.calibration == true
+        run: |
+          set -o pipefail
+          python -B crates/diagonal-bench/agentbench/calibrate.py target/performance-calibration --graphs ring 2>&1 | tee target/performance-evidence/calibration.log
+      - name: Preserve diagnostic evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: agent-performance-evidence
+          path: |
+            target/performance-evidence/
+            target/performance-smoke/
+            target/performance-calibration/
+          if-no-files-found: warn
