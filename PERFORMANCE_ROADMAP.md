@@ -1,0 +1,84 @@
+# DiagonalDB Performance Roadmap
+
+> Performance & Optimization Phase — initiated 2026-12-16.
+> All targets below are hypotheses until supported by reproducible, matched measurements.
+
+## Objective
+
+Establish whether the native paired matrix, diagonal counters and sparse conflict indexes offer a measurable advantage for autonomous agent coordination. Optimize single-node performance before distributed storage. This roadmap supplements [ROADMAP.md](ROADMAP.md), especially decision gates 20G–20H; it does not supersede the frozen [AgentBench v1 protocol](docs/agentbench.md).
+
+## Existing baseline
+
+| Evidence | Status |
+|---|---|
+| AgentBench correctness, live delivery, process recovery | Verified on three small graphs; not a scored performance result |
+| Calibration, 10,000 tasks per engine and topology | PostgreSQL fastest in all three single runs |
+| 100,000-task matched comparison | Incomplete; no scored comparison |
+| Native matrix capacity | 40 million live reports verified; 88,956 reports/s in 1,000-report Sync batches; 2,683 MiB peak RSS; 3.13 s warm-cache reopen |
+| Application-specific code | 144 lines vs PostgreSQL 226 and Redis 202; 50% reduction target missed |
+
+Sources: [AgentBench](docs/agentbench.md), [capacity](docs/capacity.md), [operator workflow](docs/operator-workflow.md), [paired experiments](docs/paired-experiments.md). Matrix reports are not agent tasks; batch ingestion is not single-transaction throughput.
+
+## Execution plan
+
+| ID | Priority | Deliverable | Acceptance |
+|---|---|---|---|
+| P01 | P0 | Reproducible baseline and CI smoke | Release build, tests, native engine and capacity smoke; retain raw logs and machine metadata |
+| P02 | P0 | Standard engine benchmarks | Single insert, bulk insert, random point read/update, mixed and concurrent reads/writes; separate Sync and non-Sync; p50/p95/p99 and throughput |
+| P03 | P0 | Finish AgentBench 20G | Complete nine initial matched cells, all three topologies and seeds; preserve original scoring rules |
+| P04 | P0 | Diagonal Advantage | Count and full conflict-list reads, paired update/resolution, notification delivery; compare against optimized indexed PostgreSQL and Redis |
+| P05 | P0 | Profiling | Attribute CPU, allocation, lock contention, journal serialization, fsync and notification costs before changing the engine |
+| P06 | P0 | Optimize and retest | Change one bottleneck at a time; correctness, recovery and matched before/after evidence |
+| P07 | P1 | Scale and resource efficiency | 100/1,000/10,000 agents; 100k/1M/10M tasks; peak memory, disk, CPU/task, cold and warm startup; report resource limits |
+| P08 | P1 | Historical reads and recovery | Historical snapshots, replay, retention/compaction, crash recovery; distinguish process crash from power loss |
+| P09 | P1 | Regression automation | Fast PR smoke, manual controlled performance runs; shared hosted-runner timings are diagnostic, not release claims |
+| P10 | P1 | Public Benchmarks page | Versioned plots, hardware, software, parameters, raw samples, scripts and negative results |
+
+## Workload matrix
+
+- Standard workloads: uniform and skewed point reads, updates, single and batch writes (1/100/1,000), mixed 95:5 and 50:50, 1/2/4/8/16 clients.
+- Agent workloads: ring, uniform and hub; 0.1%, 1%, 10%, 50% final conflict density; offline consumers 1%, 5%, 10%; duplicate, late and reordered submissions.
+- Start with the existing 100-agent/100,000-task protocol, 10% conflicts, 5% offline, seeds 41/73/107. Recalibrate on a new controlled machine under a versioned protocol before scoring there; the current full runner rejects a different calibration environment.
+- Diagonal Advantage: isolate native count lookup, full list with result size recorded, and update-to-visible/update-to-notification. Compare at matched offered load and equivalent state, history, indexes and acknowledgement guarantees. Include sparse and dense cases and concurrent hot peers.
+- Primary competitors: PostgreSQL (indexed and maintained projections), Redis (durable AOF and equivalent logic). SQLite for embedded-only comparisons; Neo4j, ClickHouse and SurrealDB only where semantics and workload justify inclusion.
+
+## Measurement rules
+
+Record commit, release mode, CPU, RAM, OS, storage, filesystem, database versions/image digests, seeds, durability, client path, concurrency, dataset size, warmup and timed sample counts. Run engines serially on the same host with fresh datasets and rotate engine order. At least three independent trials per scored cell. Report each trial, median paired ratios, p50/p95/p99 and raw samples. Use at least 1,000 observations for scored p99; distinguish batching and end-to-end task throughput. Record client and server CPU, RSS, allocated disk and result cardinality. Separate correctness, recovery, smoke and performance results. Do not infer LLM token savings from synthetic clients.
+
+## Decision gates
+
+- Mandatory: every checked response matches an independent reference; no lost acknowledged commits in tested process-crash scenarios; no authorization or consistency regressions.
+- Seek at least 2x lower conflict-query p99 or CPU per task at equivalent throughput and guarantees, consistent with the existing AgentBench gate.
+- Stretch hypotheses: 2–10x lower conflict-query latency, 2x lower memory, 50% less custom reconciliation code. Not release claims.
+- Publish regressions, unmatched load, failures and negative results. If no meaningful advantage survives optimized baselines, revise the design or narrow the use case before distribution.
+
+## Initial run commands
+
+From a clean checkout with stable Rust, Python 3.14 and Docker where required:
+
+```sh
+cargo test --locked --workspace
+cargo run --release --locked -p diagonal-bench -- engine --quick
+cargo run --release --locked -p diagonal-bench -- capacity 1
+python -B -m unittest discover -s crates/diagonal-bench/agentbench
+python -B crates/diagonal-bench/agentbench/score.py target/performance-smoke --smoke
+python -B crates/diagonal-bench/agentbench/score.py target/performance-smoke --verify
+```
+
+The smoke comparison is deliberately ineligible for scoring. Full AgentBench runs must follow the calibrated environment requirements in [AgentBench](docs/agentbench.md#paced-trials).
+
+## Status tracker
+
+- [ ] P01 — collect and verify initial baseline artifacts
+- [ ] P02 — standard benchmark coverage and matched competitor baselines
+- [ ] P03 — complete matched AgentBench comparison
+- [ ] P04 — Diagonal Advantage results
+- [ ] P05 — bottleneck profiles
+- [ ] P06 — measured optimization results
+- [ ] P07 — scale and efficiency results
+- [ ] P08 — history and recovery results
+- [ ] P09 — repeatable regression checks
+- [ ] P10 — public benchmark page
+
+No new performance result is asserted by this roadmap.
