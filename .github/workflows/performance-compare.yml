@@ -1,0 +1,53 @@
+name: P02 comparative storage benchmarks
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/performance-compare.yml'
+      - 'crates/diagonal-bench/examples/standard_wire.rs'
+      - 'crates/diagonal-bench/agentbench/standard_compare.py'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: performance-compare
+  cancel-in-progress: false
+
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+      - name: Record host and prepare images
+        run: |
+          set -euo pipefail
+          mkdir -p target/comparative-evidence
+          {
+            git rev-parse HEAD
+            uname -a
+            lscpu
+            free -h
+            df -T .
+            docker info
+          } > target/comparative-evidence/host.txt
+          for image in rust:1-slim postgres:17 redis:7.4-alpine ghcr.io/astral-sh/uv:python3.14-bookworm-slim; do
+            docker pull "$image"
+            docker image inspect "$image" --format '{{.Id}} {{json .RepoDigests}}' >> target/comparative-evidence/images.txt
+          done
+      - name: Run matched diagnostic workloads
+        run: |
+          set -o pipefail
+          python -B crates/diagonal-bench/agentbench/standard_compare.py target/comparative-evidence/trials --samples 2000 2>&1 | tee target/comparative-evidence/run.log
+      - name: Preserve evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: comparative-storage-evidence
+          path: target/comparative-evidence/
+          if-no-files-found: warn
