@@ -283,6 +283,59 @@ impl AgentBook {
         })
     }
 
+    /// Benchmark-only duplicate of the diagonal read with stage clocks.
+    /// Compare its result with the uninstrumented path; timing is diagnostic.
+    #[cfg(feature = "bench-internals")]
+    #[doc(hidden)]
+    pub fn bench_diagonal_stages(&self, who: &Identity) -> Result<(Snapshot, [u128; 4])> {
+        let t = std::time::Instant::now();
+        let state = self.authorized(who)?;
+        let axis = format!("a:{}:{}", who.tenant, who.agent);
+        let peers = format!("p:{}:{}", who.tenant, who.agent);
+        let mut contracts = Vec::new();
+        let prefix = format!("c:{}:", who.tenant);
+        let setup = t.elapsed().as_nanos();
+        let t = std::time::Instant::now();
+        let differences = self.db.diagonal(&axis).map_err(|_| "STORAGE")?;
+        let index = t.elapsed().as_nanos();
+        let t = std::time::Instant::now();
+        for diff in differences {
+            let id = diff.peer.strip_prefix(&prefix).ok_or("CORRUPT")?;
+            let c = state.visible(&who.agent, id)?;
+            let expected = Some(Value::Str(c.expected.to_string()));
+            let reported = Some(Value::Str(
+                c.reported
+                    .as_ref()
+                    .map_or_else(|| "MISSING".into(), ToString::to_string),
+            ));
+            let (own, other) = if c.requester == who.agent {
+                (expected, reported)
+            } else {
+                (reported, expected)
+            };
+            if !c.is_open() || diff.values.forward != own || diff.values.reverse != other {
+                return Err("CORRUPT");
+            }
+            contracts.push(c.clone());
+        }
+        let materialize = t.elapsed().as_nanos();
+        let t = std::time::Instant::now();
+        let count = |name: &str| match self.db.get(name, name).map_err(|_| "STORAGE")? {
+            Some(Value::Int(n)) => usize::try_from(n).map_err(|_| "CORRUPT"),
+            None => Ok(0),
+            _ => Err("CORRUPT"),
+        };
+        if count(&axis)? != contracts.len() {
+            return Err("CORRUPT");
+        }
+        let view = Snapshot {
+            revision: state.revision,
+            affected_peers: count(&peers)?,
+            contracts,
+        };
+        Ok((view, [setup, index, materialize, t.elapsed().as_nanos()]))
+    }
+
     /// Benchmark-only count projection: avoid materializing contract bodies.
     /// The caller holds an immutable book borrow across both diagonal reads.
     #[cfg(feature = "bench-internals")]
