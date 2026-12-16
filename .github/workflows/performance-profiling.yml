@@ -1,0 +1,88 @@
+name: P05 Rust engine profiling
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/performance-profiling.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: performance-profiling
+  cancel-in-progress: false
+
+jobs:
+  profile:
+    name: Profile ${{ matrix.density }}bp
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        density: [10, 100, 1000, 5000]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Record environment
+        run: |
+          set -euo pipefail
+          mkdir -p target/p05-evidence
+          {
+            git rev-parse HEAD
+            uname -a
+            lscpu
+            free -h
+            df -T .
+            rustc -Vv
+            cargo -V
+          } > target/p05-evidence/host.txt
+      - name: Install profilers
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends valgrind strace
+      - name: Compile optimized benchmark with debug symbols
+        env:
+          CARGO_PROFILE_RELEASE_DEBUG: '2'
+        run: cargo build --release --locked -p diagonal-bench --example profile_agents
+      - name: Generate and verify fixture
+        run: |
+          set -euo pipefail
+          target/release/examples/profile_agents setup target/p05-fixture 10000 "${{ matrix.density }}" | tee target/p05-evidence/fixture.txt
+      - name: Profile count, list, serialization and allocations
+        run: |
+          set -euo pipefail
+          target/release/examples/profile_agents read target/p05-fixture 1000 > target/p05-evidence/read.csv 2> target/p05-evidence/allocations.txt
+      - name: Profile adapter-style mutex contention
+        run: |
+          set -euo pipefail
+          for clients in 1 4 8; do
+            target/release/examples/profile_agents locks target/p05-fixture 125 "$clients" > "target/p05-evidence/locks-$clients.csv"
+          done
+      - name: Profile updates, visibility and native feed reads
+        run: |
+          set -euo pipefail
+          cp -a target/p05-fixture target/p05-write-fixture
+          target/release/examples/profile_agents write target/p05-write-fixture 1000 > target/p05-evidence/write.csv
+      - name: Profile paired-store WAL sync
+        run: |
+          set -euo pipefail
+          target/release/examples/profile_agents wal target/p05-wal 1000 > target/p05-evidence/wal.csv
+          strace -f -c -e trace=fsync,fdatasync,write,pwrite64,futex -o target/p05-evidence/syscalls.txt target/release/examples/profile_agents wal target/p05-wal-traced 100 > /dev/null
+      - name: Collect CPU instruction profile
+        run: |
+          set -euo pipefail
+          valgrind --tool=callgrind --collect-atstart=no --toggle-collect='*profile_workload*' --callgrind-out-file=target/p05-evidence/callgrind.out target/release/examples/profile_agents cpu target/p05-fixture 100 2> target/p05-evidence/callgrind.log
+          callgrind_annotate --inclusive=yes --tree=both target/p05-evidence/callgrind.out > target/p05-evidence/callgrind.txt
+          grep -E '^summary: [1-9][0-9]*' target/p05-evidence/callgrind.out
+      - name: Verify and summarize raw profiles
+        run: |
+          python3 -B crates/diagonal-bench/agentbench/profile_summary.py target/p05-evidence "${{ matrix.density }}"
+      - name: Preserve profiling evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: profile-${{ matrix.density }}bp
+          path: target/p05-evidence/
+          if-no-files-found: warn
