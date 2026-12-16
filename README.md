@@ -16,7 +16,7 @@ processes a missed deadline, DiagonalDB shows both agents the task and the reaso
 A correction updates both lists and their counts in the same transaction.
 The original statements remain available for review.
 
-[Website](https://kalinpetrovbg.github.io/DiagonalDB/) · [Interactive demo](https://kalinpetrovbg.github.io/DiagonalDB/#playground) · [Try Studio](#explore-diagonaldb-studio) · [Download 1.0.0](#download-diagonaldb-100) · [Run two agents](#the-agent-to-agent-use-case) · [See the evidence](#agentbench-results) · [Choose an API](#choose-an-api) · [Explore the matrix](#why-the-diagonal-matters) · [Documentation](docs/README.md) · [Roadmap](ROADMAP.md)
+[Website](https://kalinpetrovbg.github.io/DiagonalDB/) · [Interactive demo](https://kalinpetrovbg.github.io/DiagonalDB/#playground) · [Try Studio](#explore-diagonaldb-studio) · [Download 1.0.0](#download-diagonaldb-100) · [Run two agents](#the-agent-to-agent-use-case) · [See the evidence](#agentbench-results) · [Choose an API](#choose-an-api) · [Explore the matrix](#why-the-diagonal-matters) · [Documentation](docs/README.md) · [Roadmap](ROADMAP.md) · [Performance Roadmap](PERFORMANCE_ROADMAP.md)
 
 ## Who decides between 100 and 98?
 
