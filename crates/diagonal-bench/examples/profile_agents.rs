@@ -177,8 +177,8 @@ fn wal(path: &str, samples: usize) {
     println!("sample,total_ns,group_wait_ns,write_ns,sync_ns");
     for i in 0..samples {
         let mut tx=Tx::new();
-        tx.set("hot",format!("t{i:08}"),100_i64);
-        tx.set(format!("t{i:08}"),"hot",98_i64);
+        tx.set("hot",&format!("t{i:08}"),100_i64);
+        tx.set(&format!("t{i:08}"),"hot",98_i64);
         let t=Instant::now();
         let timings=b.benchmark_sync_commit(tx).unwrap();
         let total=ns(t);
