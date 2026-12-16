@@ -283,6 +283,22 @@ impl AgentBook {
         })
     }
 
+    /// Benchmark-only count projection: avoid materializing contract bodies.
+    /// The caller holds an immutable book borrow across both diagonal reads.
+    #[cfg(feature = "bench-internals")]
+    #[doc(hidden)]
+    pub fn bench_counts(&self, who: &Identity) -> Result<(u64, usize, usize)> {
+        let state = self.authorized(who)?;
+        let axis = format!("a:{}:{}", who.tenant, who.agent);
+        let peers = format!("p:{}:{}", who.tenant, who.agent);
+        let count = |name: &str| match self.db.get(name, name).map_err(|_| "STORAGE")? {
+            Some(Value::Int(n)) => usize::try_from(n).map_err(|_| "CORRUPT"),
+            None => Ok(0),
+            _ => Err("CORRUPT"),
+        };
+        Ok((state.revision, count(&axis)?, count(&peers)?))
+    }
+
     /// Check the native index and both counts against a full contract walk.
     pub fn verify(&self, who: &Identity) -> Result<Snapshot> {
         let state = self.authorized(who)?;
