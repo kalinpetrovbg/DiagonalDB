@@ -71,7 +71,7 @@ The smoke comparison is deliberately ineligible for scoring. Full AgentBench run
 ## Status tracker
 
 - [x] P01 — collect and verify initial baseline artifacts (2026-12-16; [run 49757759783](https://github.com/kalinpetrovbg/DiagonalDB/actions/runs/49757759783))
-- [ ] P02 — standard benchmark coverage and matched competitor baselines
+- [x] P02 — standard benchmark coverage and matched competitor diagnostic baselines (2026-12-16; controlled release claims remain open)
 - [ ] P03 — complete matched AgentBench comparison
 - [ ] P04 — Diagonal Advantage results
 - [ ] P05 — bottleneck profiles
@@ -81,7 +81,7 @@ The smoke comparison is deliberately ineligible for scoring. Full AgentBench run
 - [ ] P09 — repeatable regression checks
 - [ ] P10 — public benchmark page
 
-No new performance result is asserted by this roadmap.
+Results are scoped to the documented workloads and environments. Hosted diagnostics are not controlled release claims.
 
 ## P01 execution evidence (2026-12-16)
 
@@ -92,3 +92,18 @@ Native scalar test: 10,000 customers, 40,000 cells, 16 lanes, four reader thread
 The Sync capacity test verified 1,000,000 live reports in 1.333 s load (approximately 750,110 reports/s, 1,000 reports per commit); batch p99 1.827 ms; single-correction commit p99 0.387 ms; diagonal read p99 9.247 µs; reopen 29.558 ms with warm OS cache; peak RSS 192,500 KiB. Source: native job log and artifact. Hosted-runner results are diagnostic, not comparable to the prior local baseline or proof of a performance advantage.
 
 P02 begins with a standalone standard-workload diagnostic suite. P03 remains gated on a complete, controlled comparison; the historical full AgentBench runner requires matching calibration environment metadata. No smoke trial counts as a scored result.
+
+## P02 execution evidence (2026-12-16)
+
+[Native run 49758726236](https://github.com/kalinpetrovbg/DiagonalDB/actions/runs/49758726236) completed all 150 workload summaries and verified their raw percentiles. [Comparative run 49762003377](https://github.com/kalinpetrovbg/DiagonalDB/actions/runs/49762003377) completed 468 summaries (18 engine/mode/seed trials, 26 workloads each), checked expected values and recomputed raw percentiles. [Comparative artifact](https://github.com/kalinpetrovbg/DiagonalDB/actions/runs/49762003377/artifacts/16981646015). The following are medians of the three per-engine trial throughputs, rounded to items/s; not paired-ratio scores.
+
+| Sync workload | DiagonalDB | PostgreSQL | Redis |
+|---|---:|---:|---:|
+| Single insert | 7,075 | 11,379 | 7,549 |
+| Bulk insert (1,000 items) | 1,022,399 | 247,080 | 733,483 |
+| Uniform point read | 63,849 | 33,456 | 29,585 |
+| Skewed point read | 36,087 | 21,264 | 29,528 |
+| Random update | 8,114 | 10,563 | 8,550 |
+| Mixed 50% writes, 16 clients | 25,352 | 17,853 | 30,598 |
+
+Uniform point-read p99 medians: 25.763, 56.609, 48.618 µs respectively. Bulk p99 has only 20 samples per trial and is descriptive. All engines ran sequentially with two CPU and 2 GiB engine limits and a one-CPU client. The scalar DiagonalDB adapter is benchmark-only; the PostgreSQL baseline uses text SQL upsert rather than prepared statements or COPY; Redis uses SET/MSET. These client and protocol costs, small working sets and shared host variation limit generalization. Relaxed durability configurations are not identical power-loss guarantees. Concurrent workers own disjoint keys. P02 diagnostic coverage is complete; independent controlled comparison and optimized baseline variants remain necessary for any release claim. No agent-coordination speed advantage is inferred from this scalar test.
