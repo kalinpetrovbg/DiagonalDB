@@ -70,7 +70,7 @@ The smoke comparison is deliberately ineligible for scoring. Full AgentBench run
 
 ## Status tracker
 
-- [ ] P01 — collect and verify initial baseline artifacts
+- [x] P01 — collect and verify initial baseline artifacts (2026-12-16; [run 49757759783](https://github.com/kalinpetrovbg/DiagonalDB/actions/runs/49757759783))
 - [ ] P02 — standard benchmark coverage and matched competitor baselines
 - [ ] P03 — complete matched AgentBench comparison
 - [ ] P04 — Diagonal Advantage results
@@ -82,3 +82,13 @@ The smoke comparison is deliberately ineligible for scoring. Full AgentBench run
 - [ ] P10 — public benchmark page
 
 No new performance result is asserted by this roadmap.
+
+## P01 execution evidence (2026-12-16)
+
+[Successful workflow run](https://github.com/kalinpetrovbg/DiagonalDB/actions/runs/49757759783) at commit `5491947b93826c7bafe38164eddd24e34b5ff47d`. Workspace tests passed. AgentBench smoke verified 4,371 replies and 198 live batches per engine across DiagonalDB, PostgreSQL, Redis and the scan control; raw samples were verified by the runner. The optional calibration was skipped. [Native evidence artifact](https://github.com/kalinpetrovbg/DiagonalDB/actions/runs/49757759783/artifacts/16979786081) · [Agent evidence artifact](https://github.com/kalinpetrovbg/DiagonalDB/actions/runs/49757759783/artifacts/16978702497).
+
+Native scalar test: 10,000 customers, 40,000 cells, 16 lanes, four reader threads, Write durability (no fsync). Diagonal placement: 1.84M cells/s ingest, 3.63M point gets/s, 1.27M rows/s, 0.9 µs row p99. By-row placement: 1.59M cells/s ingest, 3.65M point gets/s, 2.10M rows/s, 0.6 µs row p99. These are native placements, not independent databases.
+
+The Sync capacity test verified 1,000,000 live reports in 1.333 s load (approximately 750,110 reports/s, 1,000 reports per commit); batch p99 1.827 ms; single-correction commit p99 0.387 ms; diagonal read p99 9.247 µs; reopen 29.558 ms with warm OS cache; peak RSS 192,500 KiB. Source: native job log and artifact. Hosted-runner results are diagnostic, not comparable to the prior local baseline or proof of a performance advantage.
+
+P02 begins with a standalone standard-workload diagnostic suite. P03 remains gated on a complete, controlled comparison; the historical full AgentBench runner requires matching calibration environment metadata. No smoke trial counts as a scored result.
