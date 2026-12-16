@@ -1,0 +1,83 @@
+name: P02 standard storage benchmarks
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/performance-standard.yml'
+      - 'crates/diagonal-bench/examples/standard.rs'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: performance-standard
+  cancel-in-progress: false
+
+jobs:
+  standard:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Environment
+        run: |
+          mkdir -p target/standard-results
+          {
+            git rev-parse HEAD
+            uname -a
+            lscpu
+            free -h
+            df -T .
+            rustc -Vv
+            cargo -V
+          } > target/standard-results/environment.txt
+      - name: Compile release benchmark
+        run: cargo build --release --locked -p diagonal-bench --example standard
+      - name: Native standard workload matrix
+        run: |
+          set -euo pipefail
+          for seed in 41 73 107; do
+            if [ "$seed" = 73 ]; then modes="write sync"; else modes="sync write"; fi
+            for mode in $modes; do
+              prefix="target/standard-results/$mode-$seed"
+              target/release/examples/standard "$mode" "$seed" 4000 > "$prefix.raw.csv" 2> "$prefix.summary.csv"
+              cat "$prefix.summary.csv"
+            done
+          done
+      - name: Verify raw percentile summaries
+        run: |
+          python3 - <<'PY'
+          from collections import defaultdict
+          from pathlib import Path
+          import csv
+          root = Path("target/standard-results")
+          summaries = sorted(root.glob("*.summary.csv"))
+          assert len(summaries) == 6, summaries
+          for path in summaries:
+              raw = Path(str(path).replace(".summary.csv", ".raw.csv"))
+              groups = defaultdict(list)
+              def key(r):
+                  return tuple(r[k] for k in ("durability", "seed", "workload", "clients", "batch"))
+              with raw.open() as stream:
+                  for row in csv.DictReader(stream):
+                      groups[key(row)].append(int(row["latency_ns"]))
+              with path.open() as stream:
+                  rows = list(csv.DictReader(stream))
+              assert len(rows) == len(groups) == 25
+              for row in rows:
+                  values = sorted(groups.pop(key(row)))
+                  assert len(values) == int(row["samples"])
+                  assert values[0] >= 0
+                  for p in (50, 95, 99):
+                      assert values[(len(values)*p+99)//100-1] == int(row[f"p{p}_ns"])
+              assert not groups
+              print(f"Verified {path.name}")
+          PY
+      - name: Preserve raw samples and summaries
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: standard-storage-evidence
+          path: target/standard-results/
+          if-no-files-found: warn
