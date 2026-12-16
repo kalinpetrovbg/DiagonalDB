@@ -122,24 +122,32 @@ def client(engine, sha, seed, density, tasks, destination):
         # simulated delay. Setup wakeups have already been checked/drained.
         sub = Subscriber(signals, feeds, dict.fromkeys(actors, ref.rev), set())
         thread = Thread(target=sub.listen,daemon=True)
-        thread.start()
         hot_tasks = [c.task for c in ref.latest.values() if c.worker==hot][:32]
         require(bool(hot_tasks),"no hot tasks")
+        # Precompute the mutation oracle and expected feed cursors outside
+        # measurement; the live subscriber still has to produce these replies.
+        cursors = dict.fromkeys(actors, ref.rev)
+        planned = []
+        for i in range(SAMPLES):
+            task = hot_tasks[i%len(hot_tasks)]
+            old = ref.latest[task]
+            value = "i:100" if old.opened() else "i:98"
+            cmd = f"EDIT {old.worker} c{i} CORRECT {task} {old.rev} {value}"
+            answer = ref.answer(cmd)
+            updated = ref.latest[task]
+            expected_feeds = [(f"WATCH {a} {cursors[a]}",ref.watch(a,cursors[a]))
+                              for a in (old.owner,old.worker)]
+            for a in (old.owner,old.worker):
+                cursors[a] = updated.rev
+            observed = ref.answer(f"GET {old.owner} {task}")
+            count, cardinality = expected_count(old.worker)
+            planned.append((task,old,cmd,answer,updated,expected_feeds,observed,count,cardinality))
         observations = defaultdict(list)
+        thread.start()
         cpu = process_time_ns()
         start = perf_counter_ns()
         try:
-            for i in range(SAMPLES):
-                task = hot_tasks[i%len(hot_tasks)]
-                old = ref.latest[task]
-                value = "i:100" if old.opened() else "i:98"
-                cmd = f"EDIT {old.worker} c{i} CORRECT {task} {old.rev} {value}"
-                answer = ref.answer(cmd)
-                updated = ref.latest[task]
-                expected_feeds = [(f"WATCH {a} {sub.cursors[a]}",ref.watch(a,sub.cursors[a]))
-                                  for a in (old.owner,old.worker)]
-                observed = ref.answer(f"GET {old.owner} {task}")
-                count, cardinality = expected_count(old.worker)
+            for i,(task,old,cmd,answer,updated,expected_feeds,observed,count,cardinality) in enumerate(planned):
                 due = start+i*1_000_000_000//RATE
                 while (remaining := due-perf_counter_ns()) > 0:
                     sleep(remaining/1e9)
